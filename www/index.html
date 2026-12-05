@@ -386,6 +386,8 @@ main:has(.welcome){padding-bottom:0}
 .welcome .w-marq{padding-top:1.2dvh}
 .w-vid{height:min(30dvh,330px);width:auto}
 @media(max-height:640px){.welcome .w-marq{display:none}.w-vid{height:24dvh}}
+
+.tabbar,.qbar{background:var(--bg)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.bar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 </style>
 </head>
 <body>
@@ -1974,6 +1976,12 @@ function migrateV1(){try{const old=JSON.parse(localStorage.getItem("exm-data")||
 
 ;(function(){const b=document.getElementById("bar");if(!b)return;const set=()=>document.documentElement.style.setProperty("--barh",(b.classList.contains("hide")?0:b.offsetHeight)+"px");
 try{new ResizeObserver(set).observe(b);new MutationObserver(set).observe(b,{attributes:true,attributeFilter:["class"]})}catch(e){}addEventListener("resize",set);set()})();
+
+;(function(){const no=e=>e.preventDefault();["gesturestart","gesturechange","gestureend"].forEach(t=>document.addEventListener(t,no,{passive:false}));
+document.addEventListener("touchmove",e=>{if(e.touches.length>1||(e.scale&&e.scale!==1))e.preventDefault()},{passive:false});
+let last=0;document.addEventListener("touchend",e=>{const n=Date.now();if(n-last<300&&!e.target.closest("input,textarea,select"))e.preventDefault();last=n},{passive:false});
+document.addEventListener("wheel",e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&["+","-","=","0"].includes(e.key))e.preventDefault()})})();
 
 })();</script>
 </body>
