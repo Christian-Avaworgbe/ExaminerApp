@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.examiner.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.examiner.app"   // CHANGE before your first Play Store upload, e.g. com.yourname.examiner
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")  // GitHub raises this on every build; Play Store needs a higher number each upload
+        versionName "2.0"
+    }
+    signingConfigs {
+        release {
+            // Filled from GitHub secrets (see PLAY_STORE.md) or environment variables on your computer
+            def ks = System.getenv("EXAMINER_KEYSTORE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("EXAMINER_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("EXAMINER_KEY_ALIAS")
+                keyPassword System.getenv("EXAMINER_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("EXAMINER_KEYSTORE")) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'androidx.core:core:1.13.1' }
