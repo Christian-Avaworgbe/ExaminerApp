@@ -1398,13 +1398,17 @@ function exportDialog(){const progs=DATA.programs;
   <label class="chk"><input type="checkbox" id="xLock" checked> Lock the pack, so students can't read the answers by opening the file</label>
   <label class="chk"><input type="checkbox" id="xSet" checked> Include school settings (name, logo, colours, grading, leaderboard)</label>
   <p class="note" style="margin:0">Courses changed since the last export get a new version number. Students who import an older pack after a newer one keep the newer content.</p>
-  ${mbtns("Export")}`);
+  <div class="row"><button class="btn" id="xPub">Publish to all students</button><button class="btn ghost sm" id="xGh">GitHub details</button></div>
+  ${mbtns("Download file")}`);
+  $("xGh").onclick=()=>{closeModal();ghSetup()};
+  $("xPub").onclick=async()=>{$("xScope").value="all";$("xLock").checked=true;$("xSet").checked=true;window.__pub=true;$("mYes").click()};
   $("mYes").onclick=async()=>{const v=$("xScope").value;let ps;
     if(v==="all")ps=progs;else if(v.startsWith("p:"))ps=[findP(v.slice(2))];else{const[p,c]=courseById(v.slice(2));ps=[{...p,courses:[c]}]}
     for(const p of ps)for(const c of p.courses)if(c.dirty||!c.version){c.version=(c.version||0)+1;c.updated=today();delete c.dirty}persist();
     const pack={format:"quizpack-2",app:APP_VERSION,exported:new Date().toLocaleString(),programs:ps.map(p=>({id:p.id,name:p.name,courses:p.courses.map(c=>{const{dirty,...rest}=c;return rest})}))};
     if($("xSet").checked)pack.settings=settings();
     let txt=JSON.stringify(pack);if($("xLock").checked){try{txt=await lockText(txt)}catch(e){return $("mMsg").textContent="Could not lock: "+e.message}}
+    if(window.__pub){window.__pub=false;const ok=await publishGitHub(txt,$("mMsg"));if(ok){closeModal();openModal(`<h3>Published</h3><p style="margin:0">Your questions are on GitHub. In about 6 minutes every student's app downloads them the next time it is online.</p><div class="row end"><button class="btn" data-close>OK</button></div>`)}return}
     const nm=(v==="all"?"all-courses":v.startsWith("p:")?ps[0].name:cName(ps[0].courses[0]))+"-"+today();closeModal();exportText(safeName(nm)+".json",txt);render()}}
 function importDialog(cb){openModal(`<h3>Import a content pack</h3><p class="small mute" style="margin:0">Adds or updates programs, courses and questions. Newer course versions replace older ones; progress is kept.</p>
   <div class="row"><label class="btn" for="ipFile" style="cursor:pointer">Choose file</label><input type="file" id="ipFile" accept=".json,application/json,text/plain" class="hide"></div>
@@ -1442,7 +1446,7 @@ VIEWS.aCourse=st=>{if(needAdmin())return;const p=findP(st.p),c=findC(p,st.c);if(
    <span class="row"><button class="btn ghost sm" data-tnotes="${esc(t.id)}">Notes</button><button class="btn ghost sm" data-tren="${esc(t.id)}">Rename</button><button class="btn ghost sm" data-tdel="${esc(t.id)}">Delete</button></span></div>`).join("")}</div>
   <button class="btn ghost sm" id="addT">Add topic</button>
   <h3 class="mt2">Questions (${c.questions.length})</h3>
-  <div class="row" style="margin:10px 0"><button class="btn" id="addQ">Add question</button><button class="btn ghost" id="aiQ">Generate with AI</button><button class="btn ghost" id="xlQ">Import Excel / CSV</button><button class="btn ghost" id="bulkQ">Paste JSON</button></div>
+  <div class="row" style="margin:10px 0"><button class="btn" id="addQ">Add question</button><button class="btn ghost" id="aiQ">Generate with AI</button><button class="btn ghost" id="xlQ">Import Excel / CSV</button><button class="btn ghost" id="bulkQ">Paste JSON</button><label class="btn ghost" for="pdfQ" style="cursor:pointer">Import PDF</label><input type="file" id="pdfQ" class="hide" accept=".pdf,.docx,.txt"></div>
   <div class="two-col"><select id="tf" aria-label="Topic filter"><option value="all">All topics</option>${c.topics.map(t=>`<option value="${esc(t.id)}" ${st.t===t.id?"selected":""}>${esc(t.name)}</option>`).join("")}<option value="none" ${st.t==="none"?"selected":""}>No topic</option></select>
    <select id="tyf" aria-label="Type filter"><option value="all">All types</option>${Object.entries(TYPES).map(([k,l])=>`<option value="${k}" ${st.ty===k?"selected":""}>${l}</option>`).join("")}</select></div>
   <div class="search" style="margin-top:10px">${ICON_SEARCH}<input id="qs" type="search" placeholder="Search question text" value="${esc(st.q||"")}"></div>
@@ -1451,6 +1455,13 @@ VIEWS.aCourse=st=>{if(needAdmin())return;const p=findP(st.p),c=findC(p,st.c);if(
    <div style="margin-top:4px">${R(q.q)}</div><div class="small mute">Answer: ${R(answerText(q))}</div></div>
    <div class="stack" style="gap:6px"><button class="btn ghost sm" data-qe="${esc(q.id)}">Edit</button><button class="btn ghost sm" data-qd="${esc(q.id)}">Delete</button></div></div>`).join(""):`<div class="empty">No questions here yet.</div>`}
   ${qs.length>shown.length?`<button class="btn ghost sm mt" id="more">Show all ${qs.length}</button>`:""}`;
+  $("pdfQ").onchange=async e=>{const f=e.target.files[0];if(!f)return;toast("Reading "+f.name+"…");try{const txt=await extractText(f);e.target.value="";
+    if(!txt.trim())return toast("This file has no readable text (it may be a scanned picture).");
+    const dt=st.t!=="all"&&st.t!=="none"?st.t:"";
+    if(aiConf().key||aiConf().provider==="local"){openModal(`<h3>How should the app read this file?</h3><p class="small mute" style="margin:0">With AI, any layout works: the AI finds every question, splits parts, and pairs each one with its answer wherever it is in the file. Needs internet for this step only.</p><div class="stack"><button class="btn" id="rdAI">Read with AI (any layout)</button><button class="btn ghost" id="rdStd">Read without AI</button></div>`);
+      $("rdStd").onclick=()=>{closeModal();stdRead()};$("rdAI").onclick=async()=>{closeModal();try{const arr=await aiExtract(txt);if(!arr.length)return toast("The AI found no questions with answers.");previewAdd(c,arr,dt)}catch(x){toast("AI reading failed: "+x.message+". Trying without AI.");stdRead()}};return}
+    stdRead();function stdRead(){const arr=parseStructured(txt)||parseQText(txt);if(!arr.length)return toast(aiConf().key?"No questions found. Try Read with AI.":"No numbered questions with options found in this file.");const has=q=>q.answer!=null||q.model;const noAns=arr.filter(q=>!has(q)).length;
+    if(noAns)toast(noAns+" question(s) had no answer in the file and were skipped.");const ok=arr.filter(has);if(ok.length)previewAdd(c,ok,dt);else if(!aiConf().key)toast("Tip: set up an AI provider in Admin to read papers in any layout.")}}catch(x){toast("Could not read the file: "+x.message)}};
   $("tf").onchange=e=>{st.t=e.target.value;render()};$("tyf").onchange=e=>{st.ty=e.target.value;render()};
   $("qs").oninput=e=>{st.q=e.target.value;const pos=e.target.selectionStart;render();$("qs").focus();try{$("qs").setSelectionRange(pos,pos)}catch(x){}};
   $("app").onclick=e=>{const t=e.target.closest("button");if(!t)return;const d=t.dataset,ids={p:p.id,c:c.id};
@@ -1637,6 +1648,101 @@ VIEWS.aBrand=()=>{if(needAdmin())return;setTitle("School and branding");const s=
     else if(t.id==="gReset"){s.grading=DEFAULT_GRADING.map(x=>({...x}));render()}
     else if(t.id==="bSave"){collect();if(!s.grading.some(g=>g.min===0))return toast("One grade must start at 0%.");s.summary=$("bSum").value;s.school=$("bSchool").value.trim();s.appName=$("bApp").value.trim()||"Examiner";s.color=$("bColor").value;s.logo=logo;
       persist();applyPrefs();toast("Saved");back()}}};
+
+/* ---- PDF / Word question import ----
+ Understands:  1. Question?  A. ...  B. ...  C. ...  D. ...   Answer: B
+ and an answer key anywhere after the questions:  1. B  2. C   or  1-B, 2-C,  or 1 B */
+function parseQText(raw){
+  let t=String(raw).replace(/\r/g,"").replace(/[ \t]+/g," ");
+  const key={};const km=t.match(/\n\s*(answers?|answer key|solutions?|marking scheme|key)\s*:?\s*\n([\s\S]*)$/i);
+  if(km){const lines=km[2].split(/\n(?=\s*\d{1,3}\s*[\.\)\-:])/);let hit=0;
+    for(const l of lines){const m=l.match(/^\s*(\d{1,3})\s*[\.\)\-:]\s*([\s\S]+)$/);if(m){key[+m[1]]=m[2].trim();hit++}}
+    // compact keys like "1.B 2.C 3.A" on one line
+    for(const m of km[2].matchAll(/(\d{1,3})\s*[\.\)\-:]\s*\(?([A-Ea-e])\)?(?=\s*(?:[,;]|\d|$))/g))key[+m[1]]=m[2].toUpperCase();
+    if(hit||Object.keys(key).length)t=t.slice(0,km.index)}
+  t=t.replace(/([^\n])\s+(\(?[A-Ea-e][\.\)]\s)/g,"$1\n$2");
+  const blocks=t.split(/\n\s*(?=(?:Q(?:uestion)?\s*)?\d{1,3}\s*[\.\)]\s+\S)/i);const out=[];
+  for(const b of blocks){const m=b.match(/^\s*(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[\.\)]\s+([\s\S]*)$/i);if(!m)continue;const n=+m[1];let body=m[2];
+    let ans=null;const am=body.match(/\n?\s*(?:correct\s+|model\s+|suggested\s+)?(?:answer|ans|solution)\s*[:\-\.]\s*/i);
+    if(am){ans=body.slice(am.index+am[0].length).trim();body=body.slice(0,am.index)}
+    if(ans==null&&key[n])ans=key[n];
+    const parts=body.split(/\n\s*\(?([A-Ea-e])[\.\)]\s+/);const q=parts[0].replace(/\s*\n\s*/g," ").trim();const ch=[];
+    for(let i=1;i<parts.length;i+=2)ch.push(parts[i+1].replace(/\s*\n\s*/g," ").trim());
+    if(!q)continue;
+    if(ch.length>=2){const letters=ans?(ans.match(/^\(?([A-Ea-e])\)?(?:\s*(?:,|and|&|\s)\s*\(?([A-Ea-e])\)?)*\s*$/)?ans.toUpperCase().match(/[A-E]/g):null):null;
+      if(letters&&letters.length>1)out.push({type:"multi",q,choices:ch,answer:letters.join(",")});
+      else out.push({type:"mcq",q,choices:ch,answer:letters?letters[0]:null})}
+    else if(ans&&/^(true|false|t|f)\.?$/i.test(ans.trim()))out.push({type:"tf",q,answer:/^t/i.test(ans.trim())});
+    else if(ans){const a1=ans.replace(/\s*\n\s*/g," ").trim();
+      if(a1.split(/\s+/).length<=6&&!/\n/.test(ans.trim()))out.push({type:"fill",q,answer:a1.split(/\s*(?:\/|\bor\b|\|)\s*/i).filter(Boolean).join("|")});
+      else out.push({type:"written",q,model:ans.trim()})}
+    else out.push({type:"written",q,answer:null})}
+  return out}
+
+/* ---- publish to GitHub (one tap updates every student) ---- */
+async function b64Text(txt){const blob=new Blob([txt]);return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(blob)})}
+async function publishGitHub(txt,msgEl){let g=KV.get("gh",null);
+  if(!g||!g.token){msgEl.textContent="Add your GitHub details first (button below).";return false}
+  const api=`https://api.github.com/repos/${g.repo}/contents/content/content.json`,h={Authorization:"Bearer "+g.token,Accept:"application/vnd.github+json"};
+  msgEl.textContent="Publishing…";
+  let sha;try{const r=await fetch(api+"?ref=main",{headers:h});if(r.ok)sha=(await r.json()).sha;else if(r.status!==404)throw new Error("GitHub said "+r.status)}catch(e){msgEl.textContent="Could not reach GitHub: "+e.message;return false}
+  const r=await fetch(api,{method:"PUT",headers:h,body:JSON.stringify({message:"Update questions "+today(),content:await b64Text(txt),branch:"main",...(sha?{sha}:{})})});
+  if(!r.ok){msgEl.textContent="GitHub refused ("+r.status+"). Check the token has Contents: Read and write.";return false}
+  return true}
+function ghSetup(){const g=KV.get("gh",{repo:"Christian-Avaworgbe/ExaminerApp",token:""});
+  openModal(`<h3>GitHub publishing</h3><p class="small mute" style="margin:0">Saved only on this device. Make a fine-grained token at github.com › Settings › Developer settings › Personal access tokens, for this one repository, with <b>Contents: Read and write</b>.</p>
+  <label class="field">Repository<input id="ghR" value="${esc(g.repo)}"></label><label class="field">Token<input id="ghT" type="password" value="${esc(g.token)}"></label>${mbtns("Save")}`);
+  $("mYes").onclick=()=>{KV.set("gh",{repo:$("ghR").value.trim(),token:$("ghT").value.trim()});closeModal();toast("GitHub details saved on this device.")}}
+/* ---- structured papers: "Question N" headings, parts (a)(b)…, answer pages "Answer · Question N" ---- */
+function parseStructured(raw){
+  const t=String(raw).replace(/\r/g,"").replace(/[ \t]+/g," ").replace(/\n\s*\n/g,"\n");
+  const aStart=t.search(/\n\s*Answers?\s*[·:\-–]\s*Questions?\s*\d/i);if(aStart<0)return null;
+  const kStart=t.slice(0,aStart).search(/\n\s*(?:answer key|answers|solutions|marking scheme)\s*\n/i);const qs=t.slice(0,kStart>0?kStart:aStart),as=t.slice(aStart);
+  const heads=[...qs.matchAll(/\n\s*(?:(?:Topic|Section|Part)\s*\w+\s*[·:\-–]\s*)?Q(?:uestion)?\s*(\d{1,3})\b(?:\s*[·:\-–(][^\n]*)?\s*\n([^\n]*)/gi)];if(heads.length<1)return null;
+  const W=["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty"];
+  const splitParts=s=>{const out={},stem=[];const ps=s.split(/\n\s*\(([a-h])\)\s*/);out._stem=ps[0];for(let i=1;i<ps.length;i+=2)out[ps[i]]=ps[i+1];return out};
+  // answers per question
+  const ans={};const aheads=[...as.matchAll(/(?:^|\n)\s*(?:Answers?\s*[·:\-–]\s*Questions?\s*([\d ,and]+)[^\n]*|Q(?:uestion)?\s*(\d{1,3})\b[^\n]*)/gi)];
+  for(let i=0;i<aheads.length;i++){const m=aheads[i],body=as.slice(m.index+m[0].length,i+1<aheads.length?aheads[i+1].index:undefined);const nums=(m[1]||m[2]||"").match(/\d+/g)||[];
+    if(m[2]||nums.length===1){const n=+(m[2]||nums[0]);ans[n]=((ans[n]||"")+"\n"+body.replace(/^[^\n]*\n/,"")).trim()}}
+  const clean=s=>String(s||"").replace(/\s*\n\s*/g," ").trim(),norm=s=>clean(s).toLowerCase().replace(/[^\p{L}\p{N}=∈∉⊆∅]/gu,"");
+  const out=[];
+  heads.forEach((h,i)=>{const n=+h[1];const topic=clean(h[2]).replace(/^(topic\s*\d+\s*[·:\-–]\s*)/i,"");
+    const block=qs.slice(h.index+h[0].length,i+1<heads.length?heads[i+1].index:undefined);
+    const P=splitParts(block),A=splitParts("\n"+(ans[n]||"")),stem=clean(P._stem).replace(/^Answer every part\.[^.]*\.\s*/i,"");
+    const letters=Object.keys(P).filter(k=>k!=="_stem");
+    const mk=(head,body,a,label)=>{const hl=(head||"").toLowerCase(),lines=String(body).split("\n").map(x=>x.trim()).filter(Boolean);
+      const qtxt=(stem?stem+"\n\n":"")+(label?`(${label}) `:"");const marks=+(hl.match(/(\d+)\s*marks?/)||[])[1]||undefined;
+      if(/select (all|every)/.test(hl)&&lines.length>=2){const corr=(a.match(/correct\s*:?([\s\S]*?)(?:wrong\s*:|$)/i)||[])[1]||a;const nc=norm(corr);
+        const idx=lines.map((l,k)=>nc.includes(norm(l))?k:-1).filter(k=>k>=0);if(idx.length)return{type:"multi",q:qtxt+"Select every correct option.",choices:lines,answer:idx.join(","),explain:clean(a),topic}}
+      if(/true or false/.test(hl)){const tf=a.trim().match(/^(true|false)/i);if(tf)return{type:"tf",q:qtxt+clean(body),answer:/true/i.test(tf[1]),explain:clean(a),topic}}
+      if(/short answer/.test(hl)){const v=(a.trim().match(/^([^\s(.,:;]+)/)||[])[1];if(v){const acc=[v];if(/^\d+$/.test(v)&&W[+v])acc.push(W[+v]);if(/^[TF]$/i.test(v))acc.push(/t/i.test(v)?"True":"False");return{type:"fill",q:qtxt+clean(body),answer:acc.join("|"),explain:clean(a),topic}}}
+      if(!a.trim())return null;
+      return{type:"written",q:qtxt+clean(body),model:a.trim(),topic,...(marks?{marks}:{})}};
+    if(!letters.length){const q=mk("",block,ans[n]||"","");if(q){q.q=clean(block);out.push(q)}return}
+    for(const L of letters){const raw=P[L],nl=raw.indexOf("\n"),head=nl<0?raw:raw.slice(0,nl),body=nl<0?"":raw.slice(nl+1);
+      const isHead=/marks?\]|short answer|select|true or false|matching/i.test(head);const q=mk(isHead?head:"",isHead?body:raw,A[L]||"",L);if(q)out.push(q)}});
+  return out.length?out:null}
+
+/* ---- AI reading: any layout ---- */
+async function aiExtract(txt){const chunks=[];const MAX=90000;
+  if(txt.length<=MAX)chunks.push(txt);else{for(let i=0;i<txt.length;i+=MAX)chunks.push(txt.slice(i,i+MAX))}
+  const all=[];let k=0;
+  for(const ch of chunks){k++;toast(chunks.length>1?`AI is reading part ${k} of ${chunks.length}…`:"AI is reading the paper…");
+    const prompt=`Below is the text of an exam paper or question bank in ANY layout. Extract EVERY question exactly as written and pair it with its correct answer, wherever the answer appears (under the question, in an answer key at the end, in a marking scheme, etc.). Do not invent answers: if a question's answer is not in the text, skip it.
+Split multi-part questions: each part (a), (b), (i), (ii)… becomes its own question; begin its text with the shared introduction/setup so it makes sense alone, then the part label and text.
+Return JSON only: {"questions":[...]} where each item is one of:
+- multiple choice: {"type":"mcq","q":"…","choices":["…","…"],"answer":"B","explain":"…","topic":"…"}
+- select all that apply: {"type":"multi","q":"…","choices":[…],"answer":"A,C",…}
+- true/false: {"type":"tf","q":"…","answer":true,…}
+- short exact answer (a word, number or short phrase): {"type":"fill","q":"…","answer":"4|four",…}  (alternatives separated by |)
+- worked / essay / proof / long answer: {"type":"written","q":"…","model":"full model answer","marks":5,…}
+Use "topic" from section headings if present. Keep maths symbols. "explain" is optional: the worked reasoning from the key if given.
+${chunks.length>1?"This is part "+k+" of "+chunks.length+" of the file; answers for these questions may be in another part, so include a question only if its answer is in THIS part.\n":""}
+TEXT:
+"""${ch}"""`;
+    const out=await callAI(prompt);const r=parseQuestionsJSON(out.replace(/^```(json)?|```$/g,"").trim());if(r.err)throw new Error(r.err);all.push(...r.arr)}
+  return all.filter(q=>q&&(q.answer!=null||q.model||q.accept))}
 
 /* ---- 07-import.js ---- */
 /* ================= packs, files, spreadsheets ================= */
@@ -1834,7 +1940,7 @@ VIEWS.aOnline=()=>{if(needAdmin())return;setTitle("Online features");const s=set
     else if(t.id==="oSave"){collect();if(o.enabled&&(!/^https:\/\//.test(o.url)||!o.key))return toast("Enter the project URL and key, or turn the leaderboard off.");persist();toast("Saved");back()}}};
 
 /* ---- AI provider (34) ---- */
-const AI_PRESETS={gemini:{label:"Google Gemini",base:"",model:"gemini-2.5-flash"},openai:{label:"OpenAI",base:"https://api.openai.com/v1",model:"gpt-4o-mini"},groq:{label:"Groq",base:"https://api.groq.com/openai/v1",model:"llama-3.3-70b-versatile"},
+const AI_PRESETS={github:{label:"GitHub Models (free with your GitHub token)",base:"https://models.github.ai/inference",model:"openai/gpt-4.1-mini"},gemini:{label:"Google Gemini",base:"",model:"gemini-2.5-flash"},openai:{label:"OpenAI",base:"https://api.openai.com/v1",model:"gpt-4o-mini"},groq:{label:"Groq",base:"https://api.groq.com/openai/v1",model:"llama-3.3-70b-versatile"},
   openrouter:{label:"OpenRouter",base:"https://openrouter.ai/api/v1",model:"openrouter/auto"},anthropic:{label:"Anthropic Claude",base:"",model:"claude-sonnet-5-5"},local:{label:"Local server (Ollama, LM Studio, your own app)",base:"http://localhost:11434/v1",model:"llama3.1"}};
 const aiConf=()=>KV.get("ai",{});
 const aiReady=()=>{const a=aiConf();return!!a.provider&&(a.provider==="local"||!!a.key)};
@@ -1852,7 +1958,7 @@ VIEWS.aAIset=()=>{if(needAdmin())return;setTitle("AI provider");const a=aiConf()
    ${["openai","groq","openrouter","local"].includes(prov)?`<label>Base URL<input id="aiB" value="${esc(a.provider===prov&&a.base?a.base:P.base)}"></label>`:""}
    <label>Model<input id="aiM" value="${esc(a.provider===prov&&a.model?a.model:P.model)}"></label>
    <label>API key ${prov==="local"?'<span class="note">(usually not needed)</span>':""}<input id="aiK" type="password" value="${esc(a.provider===prov?a.key||"":"")}" autocomplete="off"></label>
-   <p class="note" style="margin:0">${{gemini:"Get a free key at aistudio.google.com.",openai:"Get a key at platform.openai.com.",groq:"Free key at console.groq.com.",openrouter:"Key at openrouter.ai; many free models.",anthropic:"Key at console.anthropic.com.",local:"For a model running on the same computer as this app, e.g. Ollama (start it with OLLAMA_ORIGINS=*) or LM Studio. On a phone, localhost means the phone itself."}[prov]} Model names change over time; check your provider's list if one stops working.</p>
+   <p class="note" style="margin:0">${{github:"Use a GitHub fine-grained token with the Models: Read permission (github.com › Settings › Developer settings). Free, with daily limits. Other models: openai/gpt-4.1, meta/Llama-4-Scout-17B-16E-Instruct.",gemini:"Get a free key at aistudio.google.com.",openai:"Get a key at platform.openai.com.",groq:"Free key at console.groq.com.",openrouter:"Key at openrouter.ai; many free models.",anthropic:"Key at console.anthropic.com.",local:"For a model running on the same computer as this app, e.g. Ollama (start it with OLLAMA_ORIGINS=*) or LM Studio. On a phone, localhost means the phone itself."}[prov]} Model names change over time; check your provider's list if one stops working.</p>
    <div class="row"><button class="btn ghost sm" id="aiT">Test</button></div><div class="msg" id="aiMsg"></div></div>
   <div class="row mt"><button class="btn" id="aiS">Save</button>${a.provider?`<button class="btn ghost" id="aiX">Remove key</button>`:""}</div>`;
    $("aiP").onchange=e=>{prov=e.target.value;draw()}};draw();
