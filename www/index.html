@@ -1944,7 +1944,13 @@ const AI_PRESETS={github:{label:"GitHub Models (free with your GitHub token)",ba
   openrouter:{label:"OpenRouter",base:"https://openrouter.ai/api/v1",model:"openrouter/auto"},anthropic:{label:"Anthropic Claude",base:"",model:"claude-sonnet-5-5"},local:{label:"Local server (Ollama, LM Studio, your own app)",base:"http://localhost:11434/v1",model:"llama3.1"}};
 const aiConf=()=>KV.get("ai",{});
 const aiReady=()=>{const a=aiConf();return!!a.provider&&(a.provider==="local"||!!a.key)};
-async function callAI(prompt){const a=aiConf(),P=AI_PRESETS[a.provider];if(!P)throw new Error("Set up an AI provider first.");const model=a.model||P.model;let r,j;
+const aiBackups=()=>KV.get("aiBk",[]);
+async function callAI(prompt){const list=[aiConf(),...aiBackups()].filter(x=>x&&x.provider);if(!list.length)throw new Error("Set up an AI provider first.");let last;
+  for(let i=0;i<list.length;i++){try{return await callOne(prompt,list[i])}catch(e){last=e;const m=String(e.message||e);
+    const soft=/429|quota|rate.?limit|limit|exhaust|resource|overload|unavailable|503|502|500|timeout|network|fetch|capacity|too many/i.test(m);
+    if(i<list.length-1&&soft){toast(`${AI_PRESETS[list[i].provider]?.label||list[i].provider} is busy or out of free use. Switching to ${AI_PRESETS[list[i+1].provider]?.label||list[i+1].provider}…`);continue}
+    if(i<list.length-1){toast(`${AI_PRESETS[list[i].provider]?.label||list[i].provider} failed (${m.slice(0,60)}). Trying the next one…`);continue}throw e}}throw last}
+async function callOne(prompt,a){const P=AI_PRESETS[a.provider];if(!P)throw new Error("Set up an AI provider first.");const model=a.model||P.model;let r,j;
   if(a.provider==="gemini"){r=await http("POST",`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(a.key)}`,{"Content-Type":"application/json"},JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:.4,responseMimeType:"application/json"}}),180000);
     j=JSON.parse(r.text);if(r.status!==200)throw new Error(j.error?.message||"HTTP "+r.status);return j.candidates?.[0]?.content?.parts?.map(x=>x.text).join("")||""}
   if(a.provider==="anthropic"){r=await http("POST","https://api.anthropic.com/v1/messages",{"Content-Type":"application/json","x-api-key":a.key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},JSON.stringify({model,max_tokens:16000,messages:[{role:"user",content:prompt}]}),240000);
@@ -1960,14 +1966,18 @@ VIEWS.aAIset=()=>{if(needAdmin())return;setTitle("AI provider");const a=aiConf()
    <label>API key ${prov==="local"?'<span class="note">(usually not needed)</span>':""}<input id="aiK" type="password" value="${esc(a.provider===prov?a.key||"":"")}" autocomplete="off"></label>
    <p class="note" style="margin:0">${{github:"Use a GitHub fine-grained token with the Models: Read permission (github.com › Settings › Developer settings). Free, with daily limits. Other models: openai/gpt-4.1, meta/Llama-4-Scout-17B-16E-Instruct.",gemini:"Get a free key at aistudio.google.com.",openai:"Get a key at platform.openai.com.",groq:"Free key at console.groq.com.",openrouter:"Key at openrouter.ai; many free models.",anthropic:"Key at console.anthropic.com.",local:"For a model running on the same computer as this app, e.g. Ollama (start it with OLLAMA_ORIGINS=*) or LM Studio. On a phone, localhost means the phone itself."}[prov]} Model names change over time; check your provider's list if one stops working.</p>
    <div class="row"><button class="btn ghost sm" id="aiT">Test</button></div><div class="msg" id="aiMsg"></div></div>
-  <div class="row mt"><button class="btn" id="aiS">Save</button>${a.provider?`<button class="btn ghost" id="aiX">Remove key</button>`:""}</div>`;
+  <div class="row mt"><button class="btn" id="aiS">Save as main</button><button class="btn ghost" id="aiBk">Add as backup</button>${a.provider?`<button class="btn ghost" id="aiX">Remove main</button>`:""}</div>
+  <h3 class="mt2">Order of use</h3><p class="small mute" style="margin:0">If one runs out of free use or is busy, the next one takes over automatically.</p>
+  <div class="list mt">${[aiConf(),...aiBackups()].filter(x=>x&&x.provider).map((x,i)=>`<div class="item"><div class="main"><b>${i+1}. ${esc(AI_PRESETS[x.provider]?.label||x.provider)}</b><div class="meta">${esc(x.model||AI_PRESETS[x.provider]?.model||"")}${i===0?" · main":" · backup"}</div></div>${i?`<button class="btn ghost sm" data-bkdel="${i-1}">Remove</button>`:""}</div>`).join("")||`<div class="empty">None yet.</div>`}</div>`;
    $("aiP").onchange=e=>{prov=e.target.value;draw()}};draw();
   const collect=()=>({provider:prov,base:$("aiB")?.value.trim()||"",model:$("aiM").value.trim(),key:$("aiK").value.trim()});
   $("app").onclick=async e=>{const t=e.target.closest("button");if(!t)return;
     if(t.id==="aiS"){KV.set("ai",collect());toast("Saved");back()}
-    else if(t.id==="aiX"){KV.del("ai");toast("Removed");back()}
+    else if(t.id==="aiX"){const b=aiBackups();if(b.length){KV.set("ai",b[0]);KV.set("aiBk",b.slice(1))}else KV.del("ai");toast("Removed");draw()}
+    else if(t.id==="aiBk"){const c=collect();if(!c.key&&c.provider!=="local")return toast("Paste the key first.");if(!aiConf().provider){KV.set("ai",c)}else KV.set("aiBk",[...aiBackups(),c]);toast("Added. It will be used if the ones above run out.");draw()}
+    else if(t.dataset.bkdel!=null){const b=aiBackups();b.splice(+t.dataset.bkdel,1);KV.set("aiBk",b);draw()}
     else if(t.id==="aiT"){const old=aiConf();KV.set("ai",collect());$("aiMsg").className="msg";$("aiMsg").textContent="Asking the model…";
-      try{const txt=await callAI('Reply with exactly this JSON: {"ok":true}');$("aiMsg").className="msg ok";$("aiMsg").textContent="It works. The model replied: "+txt.slice(0,80)}
+      try{const txt=await callOne('Reply with exactly this JSON: {"ok":true}',collect());$("aiMsg").className="msg ok";$("aiMsg").textContent="It works. The model replied: "+txt.slice(0,80)}
       catch(x){KV.set("ai",old);$("aiMsg").className="msg err";$("aiMsg").textContent="Failed: "+x.message}}}};
 
 function aiPrompt(c,o){const tp=c.topics.find(t=>t.id===o.topic);
