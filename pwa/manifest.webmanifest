@@ -1,6 +1,6 @@
 {
-  "name": "Examiner",
-  "short_name": "Examiner",
+  "name": "Quizzio",
+  "short_name": "Quizzio",
   "description": "Exam practice by program, level, semester and course. Works offline.",
   "start_url": "./",
   "scope": "./",
