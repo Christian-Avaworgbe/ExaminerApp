@@ -2111,6 +2111,16 @@ function migrateV1(){try{const old=JSON.parse(localStorage.getItem("exm-data")||
   if(!KV.get("pin",null)){const oldPin=(()=>{try{return JSON.parse(localStorage.getItem("exm-pin"))}catch(e){return null}})();if(oldPin)KV.set("pin",oldPin)}
   applyPrefs();
   window.__launch=(+KV.get("launches",0)||0)+1;KV.set("launches",window.__launch);
+  /* iPhone home-screen apps keep the icon, name and top-bar style from the day they were added.
+     After a major upgrade, raise SHELL_VER and older iPhone installs are asked (once a day) to re-add the app. */
+  (function(){const SHELL_VER=2;const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+   const standalone=navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;if(!ios||!standalone)return;
+   let v=+KV.get("shellVer",0)||0;if(!v&&window.__launch<=1){KV.set("shellVer",SHELL_VER);return}
+   if(v>=SHELL_VER||KV.get("reinstallAsked")===today())return;KV.set("reinstallAsked",today());
+   setTimeout(()=>{openModal(`<h3>Update your home-screen app</h3><p style="margin:0">Examiner has had a major upgrade. To get the new look on iPhone, re-add it to your home screen once:</p>
+    <ol style="margin:0;padding-left:20px;line-height:1.6"><li><b>Save a backup</b> of your progress (button below). Removing the app also removes its saved progress.</li><li>Press and hold the Examiner icon › <b>Remove App</b>.</li><li>Open the Examiner website in <b>Safari</b> › <b>Share</b> › <b>Add to Home Screen</b>.</li><li>Open it and go to <b>Settings › Restore from backup</b> to bring your progress back.</li></ol>
+    <div class="row end"><button class="btn ghost" id="riLater">Later</button><button class="btn ghost" id="riDone">I've done it</button><button class="btn" id="riBack">Save backup</button></div>`);
+    $("riLater").onclick=closeModal;$("riDone").onclick=()=>{KV.set("shellVer",SHELL_VER);closeModal()};$("riBack").onclick=()=>{closeModal();backupDialog()}},2500)})();
   const sc=settings();$("splashName").textContent=appName();if(sc.logo)$("splashLogo").innerHTML=`<img src="${esc(sc.logo)}" alt="">`;
   stack=PREFS.onboarded&&ACTIVE?[{v:"home",p:{}}]:[{v:"onboard",p:{s:0}}];render();
   const sp=$("splash");sp.style.opacity="0";setTimeout(()=>sp.remove(),350);
