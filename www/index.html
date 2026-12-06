@@ -2104,7 +2104,7 @@ function migrateV1(){try{const old=JSON.parse(localStorage.getItem("exm-data")||
   const sc=settings();$("splashName").textContent=appName();if(sc.logo)$("splashLogo").innerHTML=`<img src="${esc(sc.logo)}" alt="">`;
   stack=PREFS.onboarded&&ACTIVE?[{v:"home",p:{}}]:[{v:"onboard",p:{s:0}}];render();
   const sp=$("splash");sp.style.opacity="0";setTimeout(()=>sp.remove(),350);
-  if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)&&!/localhost|127\.0\.0\.1/.test(location.hostname))navigator.serviceWorker.register("sw.js").catch(()=>{});
+  if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)&&!/localhost|127\.0\.0\.1/.test(location.hostname)){const had=!!navigator.serviceWorker.controller;let done=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had&&!done&&!(window.S&&!S.done)){done=true;location.reload()}});navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{})}
   setTimeout(()=>{syncOnline();checkUpdates(false)},1500);
 })();
 
