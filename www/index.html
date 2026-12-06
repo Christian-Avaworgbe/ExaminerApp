@@ -423,6 +423,9 @@ body{background:var(--bg)}
 @supports not (color:light-dark(#000,#fff)){:root{--bg:Canvas;--ink:CanvasText}}
 /* match iPhone's own dark chrome exactly (#1C1C1E) */
 :root,:root[data-theme]{--bg:light-dark(#ffffff,#1c1c1e);--surface:light-dark(#f2f2f7,#2c2c2e);--surface2:light-dark(#e5e5ea,#3a3a3c);--line:light-dark(#d1d1d6,#48484a);--ink:light-dark(#000000,#ffffff);--on-ink:light-dark(#ffffff,#1c1c1e);--hero:light-dark(#1c1c1e,#2c2c2e);--hero2:light-dark(#2c2c2e,#3a3a3c)}
+
+.q .rich,.demo-q .rich,.rq .rich{white-space:pre-line}
+.rv .t .rich{white-space:pre-line}
 </style>
 </head>
 <body>
@@ -620,9 +623,9 @@ function cleanQ(q,topics){
 /* ---- answers & scoring ---- */
 const normT=s=>String(s).trim().toLowerCase().replace(/\s+/g," ").replace(/[.]$/,"");
 const normC=s=>String(s).replace(/\r/g,"").split("\n").map(l=>l.trim()).join("\n").replace(/\n+$/,"").replace(/^\n+/,"");
-function answered(it){const p=it.pick;if(p==null)return false;
+function answered(it){const p=it.pick;if(it.type==="written"&&(it.draft||"").trim())return true;if(p==null)return false;
   if(it.type==="fill"||it.type==="code")return String(p).trim()!=="";
-  if(it.type==="multi")return p.length>0;if(it.type==="written")return typeof p==="boolean";if(it.type==="match")return p.some(x=>x!=null);if(it.type==="order")return !!it.touched;return true}
+  if(it.type==="multi")return p.length>0;if(it.type==="written")return typeof p==="boolean"||!!(it.draft||"").trim();if(it.type==="match")return p.some(x=>x!=null);if(it.type==="order")return !!it.touched;return true}
 function correct(it){if(!answered(it))return false;const p=it.pick;
   switch(it.type){case"mcq":case"tf":return p===it.answer;
     case"multi":return p.length===it.answer.length&&p.slice().sort((a,b)=>a-b).every((v,i)=>v===it.answer[i]);
@@ -634,7 +637,7 @@ function itemScore(it,neg){const m=it.marks||1;if(!answered(it))return 0;if(corr
 function answerText(q){switch(q.type){case"mcq":return q.choices[q.answer];case"multi":return q.answer.map(i=>q.choices[i]).join("; ");case"tf":return q.answer?"True":"False";
   case"match":return q.pairs.map(p=>p[0]+" → "+p[1]).join("; ");case"order":return q.items.join(" → ");case"written":return q.model;default:return q.accept[0]}}
 function pickText(it){if(!answered(it))return"No answer";const p=it.pick;switch(it.type){case"mcq":return it.choices[p];case"multi":return p.map(i=>it.choices[i]).join("; ");case"tf":return p?"True":"False";
-  case"match":return it.pairs.map((x,i)=>x[0]+" → "+(p[i]!=null?it.pairs[p[i]][1]:"?")).join("; ");case"order":return p.map(i=>it.items[i]).join(" → ");case"written":return p?"Marked myself right":"Marked myself wrong";default:return p}}
+  case"match":return it.pairs.map((x,i)=>x[0]+" → "+(p[i]!=null?it.pairs[p[i]][1]:"?")).join("; ");case"order":return p.map(i=>it.items[i]).join(" → ");case"written":return (it.draft||"").trim()?(it.draft.trim()+(typeof p==="boolean"?(p?" (marked right)":" (marked wrong)"):" (not marked)")):(p?"Marked myself right":"Marked myself wrong");default:return p}}
 
 /* ---- toast / modal ---- */
 let ttm;function toast(t){const e=$("toast");e.textContent=t;e.classList.remove("hide");clearTimeout(ttm);ttm=setTimeout(()=>e.classList.add("hide"),2800)}
@@ -694,7 +697,10 @@ const appName=()=>{const n=settings().appName;return(!n||n==="Examiner"||n==="Qu
 /* ================= rich text, maths, router ================= */
 function mathHTML(src,display){try{return window.katex?katex.renderToString(src,{displayMode:display,throwOnError:false,output:"html"}):esc(src)}catch(e){return esc(src)}}
 /* Text with $inline$ and $$display$$ maths; \$ for a literal dollar. */
-function rich(t){t=String(t??"");if(!t.includes("$"))return esc(t);let out="",i=0;
+/* put numbered statements (I. II. III. / i) ii) / (a) (b)) on their own lines */
+function stmtSplit(t){if(!/\bI[.)]\s*\S[\s\S]*\bII[.)]\s*\S/.test(t)&&!/\(i\)[\s\S]*\(ii\)/.test(t)&&!/(^|\s)i\)[\s\S]*\sii\)/.test(t))return t;
+  return t.replace(/\s+(?=\b(?:I|II|III|IV|V|VI|VII|VIII)[.)]\s)/g,"\n").replace(/\s+(?=\((?:i|ii|iii|iv|v|vi)\)\s)/g,"\n").replace(/\s+(?=(?:i|ii|iii|iv|v|vi)\)\s)/g,"\n")}
+function rich(t){t=stmtSplit(String(t??""));if(!t.includes("$"))return esc(t);let out="",i=0;
   while(i<t.length){
     if(t[i]==="\\"&&t[i+1]==="$"){out+="$";i+=2;continue}
     if(t[i]==="$"){const dd=t[i+1]==="$",open=dd?2:1;let j=i+open;while(j<t.length){if(t[j]==="\\"){j+=2;continue}if(t[j]==="$"&&(!dd||t[j+1]==="$"))break;j++}
@@ -862,7 +868,7 @@ VIEWS.quiz=()=>{if(!S)return back();if(S.done)return replace("result",{f:"all"})
     ${dis?"":`<button data-up="${pos}" aria-label="Move up" ${pos===0?"disabled":""}>↑</button><button data-dn="${pos}" aria-label="Move down" ${pos===it.pick.length-1?"disabled":""}>↓</button>`}</div>`).join("")}
     `;
   else if(it.type==="written"){const shown=it.shown||lock;
-    body=`<label class="field">Your working <span class="note">(optional, for you only)</span><textarea id="wDraft" rows="4" ${dis?"disabled":""}>${esc(it.draft||"")}</textarea></label>
+    body=`<label class="field">Your answer<textarea id="wDraft" rows="5" ${dis?"disabled":""}>${esc(it.draft||"")}</textarea></label>
     ${shown?`<div class="model"><div class="gl">Model answer</div><div>${R(it.model)}</div></div>
      ${typeof it.pick==="boolean"&&!practice?`<div class="note">You marked yourself <b>${it.pick?"right":"wrong"}</b>. Tap to change.</div>`:""}
      ${lock?"":`<div class="selfm"><button class="btn ${it.pick===true?"":"ghost"} grow" data-self="1">${ic("check")}I got it right</button><button class="btn ${it.pick===false?"":"ghost"} grow" data-self="0">${ic("x")}I got it wrong</button></div>`}`
@@ -1615,7 +1621,7 @@ VIEWS.aPapers=st=>{if(needAdmin())return;const p=findP(st.p),c=findC(p,st.c);if(
   ${c.papers.length?`<div class="list">${c.papers.map(pp=>`<div class="item static"><span class="main"><b>${esc(pp.name)}</b><span class="meta">${plural(pp.sections.length,"section")} · ${pp.duration?pp.duration+" min":"no time limit"} · about ${buildPaper(c,pp).qs.length} questions</span></span>
    <span class="row"><button class="btn sm" data-ed="${esc(pp.id)}">Edit</button><button class="btn ghost sm" data-del="${esc(pp.id)}">Delete</button></span></div>`).join("")}</div>`:`<div class="empty mt">No papers yet. Students still get topic and mixed quizzes, and "past questions" by year if you tag questions with a year.</div>`}`;
   $("app").onclick=e=>{const t=e.target.closest("button");if(!t)return;
-    if(t.id==="pAdd"){const pp={id:uid(),name:`${cName(c)} examination`,duration:120,pass:50,neg:0,instructions:"Answer all questions.",strict:false,shuffle:false,
+    if(t.id==="pAdd"){const pp={id:uid(),name:`${cName(c)} examination`,duration:60,pass:50,neg:0,instructions:"Answer all questions.",strict:false,shuffle:false,
       sections:[{id:uid(),name:"Section A: Objectives",instructions:"Choose the correct option.",qids:[],random:Math.min(20,c.questions.filter(q=>["mcq","tf","multi"].includes(q.type)).length),topics:[],types:["mcq","tf","multi"]},
                 {id:uid(),name:"Section B: Short answers",instructions:"Write your answers.",qids:[],random:Math.min(10,c.questions.filter(q=>!["mcq","tf","multi"].includes(q.type)).length),topics:[],types:["fill","code","match","order"]}]};
       c.papers.push(pp);touch(c);persist();go("aPaper",{p:p.id,c:c.id,pp:pp.id})}
@@ -2031,7 +2037,7 @@ VIEWS.aOnline=()=>{if(needAdmin())return;setTitle("Online features");const s=set
     else if(t.id==="oSave"){collect();if(o.enabled&&(!/^https:\/\//.test(o.url)||!o.key))return toast("Enter the project URL and key, or turn the leaderboard off.");persist();toast("Saved");back()}}};
 
 /* ---- AI provider (34) ---- */
-const AI_PRESETS={github:{label:"GitHub Models (free with your GitHub token)",base:"https://models.github.ai/inference",model:"openai/gpt-4.1-mini"},gemini:{label:"Google Gemini",base:"",model:"gemini-2.5-flash"},openai:{label:"OpenAI",base:"https://api.openai.com/v1",model:"gpt-4o-mini"},groq:{label:"Groq",base:"https://api.groq.com/openai/v1",model:"llama-3.3-70b-versatile"},
+const AI_PRESETS={github:{label:"GitHub Models (Android app only)",base:"https://models.github.ai/inference",model:"openai/gpt-4.1-mini"},gemini:{label:"Google Gemini",base:"",model:"gemini-3.5-flash-lite"},openai:{label:"OpenAI",base:"https://api.openai.com/v1",model:"gpt-4o-mini"},groq:{label:"Groq",base:"https://api.groq.com/openai/v1",model:"openai/gpt-oss-120b"},
   openrouter:{label:"OpenRouter",base:"https://openrouter.ai/api/v1",model:"openrouter/auto"},anthropic:{label:"Anthropic Claude",base:"",model:"claude-sonnet-5-5"},local:{label:"Local server (Ollama, LM Studio, your own app)",base:"http://localhost:11434/v1",model:"llama3.1"}};
 const aiConf=()=>KV.get("ai",{});
 const aiReady=()=>{const a=aiConf();return!!a.provider&&(a.provider==="local"||!!a.key)};
@@ -2041,7 +2047,23 @@ async function callAI(prompt){const list=[aiConf(),...aiBackups()].filter(x=>x&&
     const soft=/429|quota|rate.?limit|limit|exhaust|resource|overload|unavailable|503|502|500|timeout|network|fetch|capacity|too many/i.test(m);
     if(i<list.length-1&&soft){toast(`${AI_PRESETS[list[i].provider]?.label||list[i].provider} is busy or out of free use. Switching to ${AI_PRESETS[list[i+1].provider]?.label||list[i+1].provider}…`);continue}
     if(i<list.length-1){toast(`${AI_PRESETS[list[i].provider]?.label||list[i].provider} failed (${m.slice(0,60)}). Trying the next one…`);continue}throw e}}throw last}
-async function callOne(prompt,a){const P=AI_PRESETS[a.provider];if(!P)throw new Error("Set up an AI provider first.");const model=a.model||P.model;let r,j;
+async function listModels(a){const P=AI_PRESETS[a.provider];let r,j;
+  if(a.provider==="gemini"){r=await http("GET",`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(a.key)}`,{},null,30000);j=JSON.parse(r.text);if(r.status!==200)throw new Error(j.error?.message||"HTTP "+r.status);
+    return(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace(/^models\//,""))}
+  if(a.provider==="github"){r=await http("GET","https://models.github.ai/catalog/models",{Authorization:"Bearer "+a.key,Accept:"application/json"},null,30000);j=JSON.parse(r.text);if(r.status!==200)throw new Error("HTTP "+r.status);return(Array.isArray(j)?j:[]).map(m=>m.id)}
+  const base=String(a.base||P.base).replace(/\/+$/,"");const h={};if(a.key)h.Authorization="Bearer "+a.key;r=await http("GET",base+"/models",h,null,30000);j=JSON.parse(r.text);if(r.status!==200)throw new Error(j.error?.message||"HTTP "+r.status);
+  return(j.data||j.models||[]).map(m=>m.id||m.name).filter(Boolean)}
+function bestModel(ids,prov){ids=ids.filter(id=>!/embed|whisper|tts|speech|audio|guard|moderat|image|imagen|veo|vision-only|aqa|rerank|transcri|live|native-audio|thinking-exp|learnlm|gemma-3n/i.test(id));
+  const pref=prov==="gemini"?[/flash-lite(?!.*preview)/,/flash(?!.*preview)/,/flash/,/pro/]:prov==="groq"?[/gpt-oss-120b/,/llama.*70b/,/gpt-oss/,/qwen/,/llama/]:[/gpt-4\.1-mini|gpt-4o-mini/,/gpt/,/llama/,/./];
+  const ver=x=>(x.match(/\d+(\.\d+)?/g)||["0"]).map(Number)[0];
+  for(const re of pref){const m=ids.filter(x=>re.test(x)).sort((a,b)=>ver(b)-ver(a));if(m.length)return m[0]}return ids[0]||""}
+const MODEL_ERR=/model|not exist|not found|no longer|decommission|deprecat|unsupported|unknown/i;
+async function callOne(prompt,a,retried){try{return await callOneRaw(prompt,a)}catch(e){
+  if(retried||!MODEL_ERR.test(String(e.message)))throw e;let ids=[];try{ids=await listModels(a)}catch(x){throw e}
+  const m=bestModel(ids,a.provider);if(!m||m===(a.model||AI_PRESETS[a.provider]?.model))throw e;
+  a.model=m;const main=aiConf();if(main.provider===a.provider&&main.key===a.key){main.model=m;KV.set("ai",main)}else{const b=aiBackups();b.forEach(x=>{if(x.provider===a.provider&&x.key===a.key)x.model=m});KV.set("aiBk",b)}
+  try{vaultSync&&vaultSync(true)}catch(x){}toast(`Switched to the current model: ${m}`);return callOne(prompt,a,true)}}
+async function callOneRaw(prompt,a){const P=AI_PRESETS[a.provider];if(!P)throw new Error("Set up an AI provider first.");const model=a.model||P.model;let r,j;
   if(a.provider==="gemini"){r=await http("POST",`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(a.key)}`,{"Content-Type":"application/json"},JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:.4,responseMimeType:"application/json"}}),180000);
     j=JSON.parse(r.text);if(r.status!==200)throw new Error(j.error?.message||"HTTP "+r.status);return j.candidates?.[0]?.content?.parts?.map(x=>x.text).join("")||""}
   if(a.provider==="anthropic"){r=await http("POST","https://api.anthropic.com/v1/messages",{"Content-Type":"application/json","x-api-key":a.key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},JSON.stringify({model,max_tokens:16000,messages:[{role:"user",content:prompt}]}),240000);
@@ -2053,7 +2075,7 @@ VIEWS.aAIset=()=>{if(needAdmin())return;setTitle("AI provider");const a=aiConf()
   const draw=()=>{const P=AI_PRESETS[prov];$("app").innerHTML=`<h2>AI provider</h2><p class="mute">Generate questions from your notes inside the app. Your key is stored only on this device and is never put in exported packs.</p>
   <div class="box"><label>Provider<select id="aiP">${Object.entries(AI_PRESETS).map(([k,v])=>`<option value="${k}" ${k===prov?"selected":""}>${v.label}</option>`).join("")}</select></label>
    ${["openai","groq","openrouter","local"].includes(prov)?`<label>Base URL<input id="aiB" value="${esc(a.provider===prov&&a.base?a.base:P.base)}"></label>`:""}
-   <label>Model<input id="aiM" value="${esc(a.provider===prov&&a.model?a.model:P.model)}"></label>
+   <label>Model<input id="aiM" value="${esc(a.provider===prov&&a.model?a.model:P.model)}" list="aiML"><datalist id="aiML"></datalist></label><button class="btn ghost sm" id="aiFind" type="button">Find working models</button>
    <label>API key ${prov==="local"?'<span class="note">(usually not needed)</span>':""}<input id="aiK" type="password" value="" placeholder="${a.provider===prov&&a.key?"Saved key ••••"+esc(String(a.key).slice(-4))+" (leave empty to keep)":"Paste the key"}" autocomplete="off" spellcheck="false"></label>
    <p class="note" style="margin:0">${{github:"Use a GitHub fine-grained token with the Models: Read permission (github.com › Settings › Developer settings). Free, with daily limits. Other models: openai/gpt-4.1, meta/Llama-4-Scout-17B-16E-Instruct.",gemini:"Get a free key at aistudio.google.com.",openai:"Get a key at platform.openai.com.",groq:"Free key at console.groq.com.",openrouter:"Key at openrouter.ai; many free models.",anthropic:"Key at console.anthropic.com.",local:"For a model running on the same computer as this app, e.g. Ollama (start it with OLLAMA_ORIGINS=*) or LM Studio. On a phone, localhost means the phone itself."}[prov]} Model names change over time; check your provider's list if one stops working.</p>
    <div class="row"><button class="btn ghost sm" id="aiT">Test</button></div><div class="msg" id="aiMsg"></div></div>
@@ -2066,9 +2088,12 @@ VIEWS.aAIset=()=>{if(needAdmin())return;setTitle("AI provider");const a=aiConf()
     if(t.id==="aiS"){KV.set("ai",collect());vaultSync();toast("Saved");back()}
     else if(t.id==="aiX"){const b=aiBackups();if(b.length){KV.set("ai",b[0]);KV.set("aiBk",b.slice(1))}else KV.del("ai");vaultSync();toast("Removed");draw()}
     else if(t.id==="aiBk"){const c=collect();if(!c.key&&c.provider!=="local")return toast("Paste the key first.");if(!aiConf().provider){KV.set("ai",c)}else KV.set("aiBk",[...aiBackups(),c]);vaultSync();toast("Added. It will be used if the ones above run out.");draw()}
+    else if(t.id==="aiFind"){const c=collect();if(!c.key&&c.provider!=="local")return toast("Paste the key first.");$("aiMsg").className="msg";$("aiMsg").textContent="Looking up models…";
+      try{const ids=await listModels(c);$("aiML").innerHTML=ids.map(i=>`<option value="${esc(i)}">`).join("");const b=bestModel(ids,prov);if(b)$("aiM").value=b;$("aiMsg").textContent=`${ids.length} models found. Picked ${b||"none"}; tap the Model box to choose another.`}
+      catch(x){$("aiMsg").className="msg err";$("aiMsg").textContent="Couldn't list models: "+x.message}}
     else if(t.dataset.bkdel!=null){const b=aiBackups();b.splice(+t.dataset.bkdel,1);KV.set("aiBk",b);vaultSync();draw()}
     else if(t.id==="aiT"){const old=aiConf();KV.set("ai",collect());$("aiMsg").className="msg";$("aiMsg").textContent="Asking the model…";
-      try{const txt=await callOne('Reply with exactly this JSON: {"ok":true}',collect());$("aiMsg").className="msg ok";$("aiMsg").textContent="It works. The model replied: "+txt.slice(0,80)}
+      try{const cc=collect();const txt=await callOne('Reply with exactly this JSON: {"ok":true}',cc);if(cc.model)$("aiM").value=cc.model;$("aiMsg").className="msg ok";$("aiMsg").textContent="It works. The model replied: "+txt.slice(0,80)}
       catch(x){KV.set("ai",old);$("aiMsg").className="msg err";$("aiMsg").textContent="Failed: "+x.message}}}};
 
 function aiPrompt(c,o){const tp=c.topics.find(t=>t.id===o.topic);
@@ -2176,7 +2201,7 @@ function migrateV1(){try{const old=JSON.parse(localStorage.getItem("exm-data")||
   window.__launch=(+KV.get("launches",0)||0)+1;KV.set("launches",window.__launch);
   /* iPhone home-screen apps keep the icon, name and top-bar style from the day they were added.
      After a major upgrade, raise SHELL_VER and older iPhone installs are asked (once a day) to re-add the app. */
-  (function(){const SHELL_VER=3;const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  (function(){const SHELL_VER=4;const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
    const standalone=navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;if(!ios||!standalone)return;
    let v=+KV.get("shellVer",0)||0;if(!v&&window.__launch<=1){KV.set("shellVer",SHELL_VER);return}
    if(v>=SHELL_VER||KV.get("reinstallAsked")===today())return;KV.set("reinstallAsked",today());
