@@ -1403,15 +1403,15 @@ const adminPinRec=()=>settings().adminPin||null;
 async function pinOk(pin){const r=adminPinRec();if(r&&r.v===2)return(await pinHash(pin,r.s)).h===r.h;const old=KV.get("pin",null);return old?fnv(pin)===old:false}
 function pinLocked(){const l=KV.get("pinLock",{n:0,t:0});if(l.n>=5&&Date.now()-l.t<5*60e3)return Math.ceil((5*60e3-(Date.now()-l.t))/60e3);return 0}
 function pinFail(){const l=KV.get("pinLock",{n:0,t:0});l.n=(Date.now()-l.t>5*60e3&&l.n>=5)?1:l.n+1;l.t=Date.now();KV.set("pinLock",l)}
-function newPinDialog(title,after){openModal(`<h3>${title}</h3><p class="small mute" style="margin:0">Use at least 6 characters (letters and numbers are safest). Don't share it. After you set it, tap <b>Export pack › Publish to all students</b> so every copy of the app uses this PIN.</p>
+function newPinDialog(title,after){openModal(`<h3>${title}</h3><p class="small mute" style="margin:0">Use at least 8 characters, mixing letters and numbers. It also locks your AI keys and GitHub token inside the app, so make it strong. Don't share it. After you set it, tap <b>Export pack › Publish to all students</b> so every copy of the app uses this PIN.</p>
     <label class="field">New PIN<input id="mIn" type="password" autocomplete="new-password"></label><label class="field">Repeat PIN<input id="mIn2" type="password" autocomplete="new-password"></label>${mbtns("Save PIN")}`);
-  $("mYes").onclick=async()=>{const a=$("mIn").value,b=$("mIn2").value;if(a.length<6)return $("mMsg").textContent="At least 6 characters.";if(a!==b)return $("mMsg").textContent="The PINs don't match.";
-    settings().adminPin=await pinHash(a);persist();KV.del("pin");ADMIN=true;closeModal();after?after():go("admin")}}
+  $("mYes").onclick=async()=>{const a=$("mIn").value,b=$("mIn2").value;if(a.length<8||!/[a-z]/i.test(a)||!/\d/.test(a))return $("mMsg").textContent="At least 8 characters, with letters and numbers.";if(a!==b)return $("mMsg").textContent="The PINs don't match.";
+    settings().adminPin=await pinHash(a);ADMIN_PASS=a;await vaultSync(true);persist();KV.del("pin");ADMIN=true;closeModal();after?after():go("admin")}}
 function adminGate(){if(ADMIN)return go("admin");
   if(!adminPinRec()&&!KV.get("pin",null))return newPinDialog("Create the admin PIN");
   openModal(`<h3>Admin PIN</h3><label class="field">PIN<input id="mIn" type="password" autocomplete="current-password"></label>${mbtns("Unlock")}`);
   const tryIt=async()=>{const w=pinLocked();if(w)return $("mMsg").textContent=`Too many wrong tries. Wait ${w} min.`;
-    if(await pinOk($("mIn").value)){KV.set("pinLock",{n:0,t:0});if(!adminPinRec()){settings().adminPin=await pinHash($("mIn").value);persist();KV.del("pin")}ADMIN=true;closeModal();go("admin")}
+    if(await pinOk($("mIn").value)){KV.set("pinLock",{n:0,t:0});ADMIN_PASS=$("mIn").value;await vaultOpen();if(!adminPinRec()){settings().adminPin=await pinHash($("mIn").value);persist();KV.del("pin")}ADMIN=true;closeModal();go("admin")}
     else{pinFail();$("mMsg").textContent="Wrong PIN.";$("mIn").select()}};$("mYes").onclick=tryIt;$("mIn").onkeydown=e=>{if(e.key==="Enter")tryIt()}}
 const needAdmin=()=>{if(!ADMIN){back();return true}return false};
 
@@ -1427,13 +1427,14 @@ VIEWS.admin=()=>{if(needAdmin())return;setTitle("Admin");const dirty=allCourses(
    <button class="item" id="aAI"><span class="main"><b>AI provider</b><span class="meta">${KV.get("ai",{}).key||KV.get("ai",{}).provider==="local"?"Connected: "+esc(KV.get("ai",{}).provider):"Generate questions inside the app"}</span></span><span aria-hidden="true">›</span></button>
    <button class="item" id="aOnline"><span class="main"><b>Online leaderboard</b><span class="meta">${settings().online.enabled?"On":"Off"} · Supabase</span></span><span aria-hidden="true">›</span></button>
   </div>
-  <h3 class="mt2">Security</h3><div class="row"><button class="btn ghost sm" id="aLock">Lock admin</button><button class="btn ghost sm" id="aPin">Change PIN</button><button class="btn ghost sm" id="aWipe">Delete all content</button></div>`;
+  <h3 class="mt2">Security</h3><div class="row"><button class="btn ghost sm" id="aLock">Lock admin</button><button class="btn ghost sm" id="aPin">Change PIN</button><button class="btn ghost sm" id="aKB">Back up keys</button><label class="btn ghost sm" for="aKR" style="cursor:pointer">Restore keys</label><input type="file" id="aKR" class="hide" accept=".json"><button class="btn ghost sm" id="aWipe">Delete all content</button></div>`;
   $("app").onclick=e=>{const t=e.target.closest("button");if(!t)return;const d=t.dataset;
     if(t.id==="aAddP")promptBox("Program name (e.g. Computer Science)","",v=>{if(!v)return"Enter a name.";if(DATA.programs.some(p=>p.name.toLowerCase()===v.toLowerCase()))return"That program exists.";DATA.programs.push({id:uid(),name:v,courses:[]});persist();render()});
     else if(t.id==="aExp")exportDialog();
     else if(t.id==="aImp")importDialog();
     else if(t.id==="aBrand")go("aBrand");else if(t.id==="aAI")go("aAIset");else if(t.id==="aOnline")go("aOnline");
-    else if(t.id==="aLock"){ADMIN=false;stack=[{v:"settings",p:{}}];render()}
+    else if(t.id==="aLock"){ADMIN=false;ADMIN_PASS="";stack=[{v:"settings",p:{}}];render()}
+    else if(t.id==="aKB"){keysBackup()}
     else if(t.id==="aPin"){newPinDialog("Change the admin PIN",()=>{toast("PIN changed. Publish so every phone uses it.");render()})}
     else if(t.id==="aWipe")confirmBox("Delete every program, course and question on this device? Export first if you need a backup.","Delete all",()=>{DATA.programs=[];persist();render()});
     else if(d.open)go("aProgram",{p:d.open});
@@ -1450,7 +1451,7 @@ function exportDialog(){const progs=DATA.programs;
   <div class="row"><button class="btn" id="xPub">Publish to all students</button><button class="btn ghost sm" id="xGh">GitHub details</button></div>
   ${mbtns("Download file")}`);
   $("xGh").onclick=()=>{closeModal();ghSetup()};
-  $("xPub").onclick=async()=>{$("xScope").value="all";$("xLock").checked=true;$("xSet").checked=true;window.__pub=true;$("mYes").click()};
+  $("xPub").onclick=async()=>{await vaultSync(true);$("xScope").value="all";$("xLock").checked=true;$("xSet").checked=true;window.__pub=true;$("mYes").click()};
   $("mYes").onclick=async()=>{const v=$("xScope").value;let ps;
     if(v==="all")ps=progs;else if(v.startsWith("p:"))ps=[findP(v.slice(2))];else{const[p,c]=courseById(v.slice(2));ps=[{...p,courses:[c]}]}
     for(const p of ps)for(const c of p.courses)if(c.dirty||!c.version){c.version=(c.version||0)+1;c.updated=today();delete c.dirty}persist();
@@ -1741,7 +1742,7 @@ async function publishGitHub(txt,msgEl){let g=KV.get("gh",null);
 function ghSetup(){const g=KV.get("gh",{repo:"quizzio/quizzio.github.io",token:""});
   openModal(`<h3>GitHub publishing</h3><p class="small mute" style="margin:0">Saved only on this device. Make a fine-grained token at github.com › Settings › Developer settings › Personal access tokens, for this one repository, with <b>Contents: Read and write</b>.</p>
   <label class="field">Repository<input id="ghR" value="${esc(g.repo)}"></label><label class="field">Token<input id="ghT" type="password" value="${esc(g.token)}"></label>${mbtns("Save")}`);
-  $("mYes").onclick=()=>{KV.set("gh",{repo:$("ghR").value.trim(),token:$("ghT").value.trim()});closeModal();toast("GitHub details saved on this device.")}}
+  $("mYes").onclick=()=>{KV.set("gh",{repo:$("ghR").value.trim(),token:$("ghT").value.trim()});vaultSync();closeModal();toast("GitHub details saved on this device.")}}
 /* ---- structured papers: "Question N" headings, parts (a)(b)…, answer pages "Answer · Question N" ---- */
 function parseStructured(raw){
   const t=String(raw).replace(/\r/g,"").replace(/[ \t]+/g," ").replace(/\n\s*\n/g,"\n");
@@ -1793,6 +1794,35 @@ TEXT:
     const out=await callAI(prompt);const r=parseQuestionsJSON(out.replace(/^```(json)?|```$/g,"").trim());if(r.err)throw new Error(r.err);all.push(...r.arr)}
   return all.filter(q=>q&&(q.answer!=null||q.model||q.accept))}
 
+/* ---- Admin keys backup: AI keys + GitHub token, encrypted with a password, in one file ---- */
+async function keyCrypt(pass,salt){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+function keysBackup(){const data={ai:KV.get("ai",null),aiBk:KV.get("aiBk",[]),gh:KV.get("gh",null)};
+  if(!data.ai&&!(data.aiBk||[]).length&&!data.gh)return toast("No keys saved on this device yet.");
+  openModal(`<h3>Back up admin keys</h3><p class="small mute" style="margin:0">Saves your AI keys and GitHub token in one locked file. Keep it private (e.g. in your Google Drive or email to yourself). You'll need the password to restore it.</p>
+   <label class="field">Password for this file<input id="kP" type="password" autocomplete="new-password"></label><label class="field">Repeat password<input id="kP2" type="password" autocomplete="new-password"></label>${mbtns("Save file")}`);
+  $("mYes").onclick=async()=>{const a=$("kP").value;if(a.length<6)return $("mMsg").textContent="At least 6 characters.";if(a!==$("kP2").value)return $("mMsg").textContent="Passwords don't match.";
+    const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await keyCrypt(a,salt);
+    const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(data)));
+    exportText(`${safeName(appName())}-admin-keys.json`,JSON.stringify({format:"quizzio-keys-1",salt:b64u(salt),iv:b64u(iv),data:b64u(ct)}));closeModal();toast("Keys file saved. Keep it private.")}}
+document.addEventListener("change",async e=>{if(e.target.id!=="aKR")return;const f=e.target.files[0];e.target.value="";if(!f)return;let o;try{o=JSON.parse(await readText(f))}catch(x){return toast("Not a keys file.")}
+  if(o.format!=="quizzio-keys-1")return toast("Not a keys file.");
+  openModal(`<h3>Restore admin keys</h3><label class="field">Password of the keys file<input id="kP" type="password" autocomplete="current-password"></label>${mbtns("Restore")}`);
+  $("mYes").onclick=async()=>{try{const u=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));const key=await keyCrypt($("kP").value,u(o.salt));
+    const d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(o.iv)},key,u(o.data))));
+    if(d.ai)KV.set("ai",d.ai);KV.set("aiBk",d.aiBk||[]);if(d.gh)KV.set("gh",d.gh);closeModal();toast("AI keys and GitHub token restored.")}catch(x){$("mMsg").textContent="Wrong password or damaged file."}}});
+
+/* ---- Admin vault: AI keys + GitHub token live INSIDE the app's data, locked with the admin PIN.
+   They travel with Publish, come back after any reinstall or reset, and only open with the admin PIN. ---- */
+let ADMIN_PASS="";
+async function vaultSync(quiet){if(!ADMIN_PASS)return;const data={ai:KV.get("ai",null),aiBk:KV.get("aiBk",[]),gh:KV.get("gh",null)};
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await keyCrypt(ADMIN_PASS,salt);
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(data)));
+  settings().adminVault={v:1,salt:b64u(salt),iv:b64u(iv),data:b64u(ct)};persist();if(!quiet)toast("Saved in the app. Publish so it's kept everywhere.")}
+async function vaultOpen(){const v=settings().adminVault;if(!v||!ADMIN_PASS)return;try{const u=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const key=await keyCrypt(ADMIN_PASS,u(v.salt));const d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(v.iv)},key,u(v.data))));
+  if(!KV.get("ai",null)&&d.ai)KV.set("ai",d.ai);if(!(KV.get("aiBk",[])||[]).length&&(d.aiBk||[]).length)KV.set("aiBk",d.aiBk);if(!KV.get("gh",null)&&d.gh)KV.set("gh",d.gh)}catch(e){}}
+
 /* ---- 07-import.js ---- */
 /* ================= packs, files, spreadsheets ================= */
 /* Import/merge a content pack (plain or locked). Newer course versions replace older ones. */
@@ -1819,7 +1849,7 @@ async function importPack(txt,opts={}){
         for(const pp of papers){const i=(c.papers=c.papers||[]).findIndex(x=>x.id===pp.id);if(i>=0)c.papers[i]=pp;else c.papers.push(pp)}log.push(`${cName(c)}: merged ${plural(qs.length,"question")}`)}
       else{p.courses.push({...fresh,topics,questions:qs,papers});log.push(`${fresh.code||fresh.title}: new course (${plural(qs.length,"question")})`)}
       nq+=qs.length}}
-  if(o.settings&&!opts.keepSettings){const s=settings();for(const k of["school","appName","color","logo","grading","online","updateUrl","summary","adminPin"])if(o.settings[k]!=null)s[k]=o.settings[k]}
+  if(o.settings&&!opts.keepSettings){const s=settings();for(const k of["school","appName","color","logo","grading","online","updateUrl","summary","adminPin","adminVault"])if(o.settings[k]!=null)s[k]=o.settings[k]}
   persist();return{msg:(log.length?log.join("\n"):"Nothing new: you already have these versions.")+(bad?`\nSkipped ${bad} invalid questions.`:""),changed:log.length>0,nq}}
 
 /* Built-in content: merged again whenever the app is updated with new content */
@@ -2023,10 +2053,10 @@ VIEWS.aAIset=()=>{if(needAdmin())return;setTitle("AI provider");const a=aiConf()
    $("aiP").onchange=e=>{prov=e.target.value;draw()}};draw();
   const collect=()=>({provider:prov,base:$("aiB")?.value.trim()||"",model:$("aiM").value.trim(),key:$("aiK").value.trim()});
   $("app").onclick=async e=>{const t=e.target.closest("button");if(!t)return;
-    if(t.id==="aiS"){KV.set("ai",collect());toast("Saved");back()}
-    else if(t.id==="aiX"){const b=aiBackups();if(b.length){KV.set("ai",b[0]);KV.set("aiBk",b.slice(1))}else KV.del("ai");toast("Removed");draw()}
-    else if(t.id==="aiBk"){const c=collect();if(!c.key&&c.provider!=="local")return toast("Paste the key first.");if(!aiConf().provider){KV.set("ai",c)}else KV.set("aiBk",[...aiBackups(),c]);toast("Added. It will be used if the ones above run out.");draw()}
-    else if(t.dataset.bkdel!=null){const b=aiBackups();b.splice(+t.dataset.bkdel,1);KV.set("aiBk",b);draw()}
+    if(t.id==="aiS"){KV.set("ai",collect());vaultSync();toast("Saved");back()}
+    else if(t.id==="aiX"){const b=aiBackups();if(b.length){KV.set("ai",b[0]);KV.set("aiBk",b.slice(1))}else KV.del("ai");vaultSync();toast("Removed");draw()}
+    else if(t.id==="aiBk"){const c=collect();if(!c.key&&c.provider!=="local")return toast("Paste the key first.");if(!aiConf().provider){KV.set("ai",c)}else KV.set("aiBk",[...aiBackups(),c]);vaultSync();toast("Added. It will be used if the ones above run out.");draw()}
+    else if(t.dataset.bkdel!=null){const b=aiBackups();b.splice(+t.dataset.bkdel,1);KV.set("aiBk",b);vaultSync();draw()}
     else if(t.id==="aiT"){const old=aiConf();KV.set("ai",collect());$("aiMsg").className="msg";$("aiMsg").textContent="Asking the model…";
       try{const txt=await callOne('Reply with exactly this JSON: {"ok":true}',collect());$("aiMsg").className="msg ok";$("aiMsg").textContent="It works. The model replied: "+txt.slice(0,80)}
       catch(x){KV.set("ai",old);$("aiMsg").className="msg err";$("aiMsg").textContent="Failed: "+x.message}}}};
@@ -2141,7 +2171,7 @@ function migrateV1(){try{const old=JSON.parse(localStorage.getItem("exm-data")||
    let v=+KV.get("shellVer",0)||0;if(!v&&window.__launch<=1){KV.set("shellVer",SHELL_VER);return}
    if(v>=SHELL_VER||KV.get("reinstallAsked")===today())return;KV.set("reinstallAsked",today());
    setTimeout(()=>{openModal(`<h3>Update your home-screen app</h3><p style="margin:0">Quizzio has had a major upgrade. To get the new look on iPhone, re-add it to your home screen once:</p>
-    <ol style="margin:0;padding-left:20px;line-height:1.6"><li><b>Save a backup</b> of your progress (button below). Removing the app also removes its saved progress.</li><li>Press and hold the Quizzio icon › <b>Remove App</b>.</li><li>Open the Quizzio website in <b>Safari</b> › <b>Share</b> › <b>Add to Home Screen</b>.</li><li>Open it and go to <b>Settings › Restore from backup</b> to bring your progress back.</li></ol>
+    <ol style="margin:0;padding-left:20px;line-height:1.6"><li><b>Save a backup</b> of your progress (button below). Removing the app also removes its saved progress. <b>Admins:</b> also tap <b>Admin › Back up keys</b>.</li><li>Press and hold the Quizzio icon › <b>Remove App</b>.</li><li>Open the Quizzio website in <b>Safari</b> › <b>Share</b> › <b>Add to Home Screen</b>.</li><li>Open it and go to <b>Settings › Restore from backup</b> to bring your progress back (admins: <b>Admin › Restore keys</b>).</li></ol>
     <div class="row end"><button class="btn ghost" id="riLater">Later</button><button class="btn ghost" id="riDone">I've done it</button><button class="btn" id="riBack">Save backup</button></div>`);
     $("riLater").onclick=closeModal;$("riDone").onclick=()=>{KV.set("shellVer",SHELL_VER);closeModal()};$("riBack").onclick=()=>{closeModal();backupDialog()}},2500)})();
   const sc=settings();$("splashName").textContent=appName();if(sc.logo)$("splashLogo").innerHTML=`<img src="${esc(sc.logo)}" alt="">`;
