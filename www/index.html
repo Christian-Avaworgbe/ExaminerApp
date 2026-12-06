@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Examiner">
 <!--PWA-->
 <title>Examiner</title>
@@ -406,6 +406,9 @@ body:has(.tabbar:not(.hide)) #app{padding-bottom:24px}
 body:has(.qbar) #app{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 .tabbar::after{display:none}
 .qtop{top:0!important}
+
+html{background:var(--bg)}
+.bar{padding-top:max(env(safe-area-inset-top),8px)!important}
 </style>
 </head>
 <body>
@@ -670,7 +673,7 @@ function applyPrefs(){const r=document.documentElement;if(PREFS.theme)r.dataset.
   if(PREFS.contrast)r.dataset.contrast="high";else delete r.dataset.contrast;r.style.fontSize=Math.round(16*(PREFS.scale||1))+"px";
   const s=settings();r.style.setProperty("--accent",/^#[0-9a-f]{6}$/i.test(s.color)?s.color:"#c4161c");
   $("barLogo").innerHTML=s.logo?`<img src="${esc(s.logo)}" alt="">`:"";
-  const tc=document.querySelector('meta[name=theme-color]');if(tc)setTimeout(()=>{tc.content=getComputedStyle(document.body).backgroundColor||"#111111"},0)}
+  setTimeout(()=>{const bg=getComputedStyle(document.body).backgroundColor||"#111111";document.querySelectorAll('meta[name=theme-color]').forEach(m=>{m.removeAttribute("media");m.content=bg});document.documentElement.style.background=bg},0)}
 const appName=()=>settings().appName||"Examiner";
 
 /* ---- 02-ui.js ---- */
@@ -2125,6 +2128,7 @@ document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&["+","-","=",
  let mt;try{new MutationObserver(()=>{clearTimeout(mt);mt=setTimeout(()=>{if(!isField(document.activeElement))fix()},120)}).observe(document.getElementById("app"),{childList:true})}catch(e){}
  if(window.visualViewport){let last=visualViewport.height;visualViewport.addEventListener("resize",()=>{if(visualViewport.height>last+80)fix();last=visualViewport.height})}
 })();
+;try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>applyPrefs())}catch(e){}
 
 })();</script>
 </body>
