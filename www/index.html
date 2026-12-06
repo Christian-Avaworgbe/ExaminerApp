@@ -392,6 +392,7 @@ main:has(.welcome){padding-bottom:0}
 .tabbar::after,.qbar::after{content:"";position:absolute;left:0;right:0;top:100%;height:300px;background:var(--bg)}
 /* no scrollbars */
 html,body,*{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:none;width:0;height:0}
+body.typing .tabbar{display:none}
 </style>
 </head>
 <body>
@@ -2102,6 +2103,13 @@ document.addEventListener("touchmove",e=>{if(e.touches.length>1||(e.scale&&e.sca
 let last=0;document.addEventListener("touchend",e=>{const n=Date.now();if(n-last<300&&!e.target.closest("input,textarea,select"))e.preventDefault();last=n},{passive:false});
 document.addEventListener("wheel",e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&["+","-","=","0"].includes(e.key))e.preventDefault()})})();
+;(function(){/* iOS: keyboard leaves fixed bars out of place; reset after typing, hide bottom bar while typing */
+ const isField=el=>el&&el.matches&&el.matches("input:not([type=checkbox]):not([type=radio]),textarea,select");
+ const fix=()=>{document.body.classList.remove("typing");setTimeout(()=>{window.scrollTo(window.scrollX,window.scrollY);document.documentElement.style.height="100.1%";requestAnimationFrame(()=>document.documentElement.style.height="")},60)};
+ document.addEventListener("focusin",e=>{if(isField(e.target))document.body.classList.add("typing")});
+ document.addEventListener("focusout",e=>{if(isField(e.target))fix()});
+ if(window.visualViewport){let last=visualViewport.height;visualViewport.addEventListener("resize",()=>{if(visualViewport.height>last+80)fix();last=visualViewport.height})}
+})();
 
 })();</script>
 </body>
