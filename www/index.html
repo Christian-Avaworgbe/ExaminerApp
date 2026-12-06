@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Examiner">
-<script>(function(){try{var t=localStorage.getItem("exm-theme")||"";var dark=t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches;var c=dark?"#15171b":"#ffffff";
+<script>(function(){try{var dark=matchMedia("(prefers-color-scheme: dark)").matches;var c=dark?"#000000":"#ffffff";
 document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.removeAttribute("media");m.content=c});document.documentElement.style.background=c;document.documentElement.style.colorScheme=dark?"dark":"light"}catch(e){}})();</script>
 <!--PWA-->
 <title>Examiner</title>
@@ -414,6 +414,13 @@ html{background:var(--bg)}
 
 #sbfill{position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg);z-index:100;pointer-events:none}
 body{background:var(--bg)}
+
+/* SYSTEM THEME: colours come straight from the phone's own light/dark palette (iOS/Android system colours) */
+:root,:root[data-theme]{color-scheme:light dark!important;
+ --bg:Canvas;--ink:CanvasText;
+ --surface:light-dark(#f2f2f7,#1c1c1e);--surface2:light-dark(#e5e5ea,#2c2c2e);--line:light-dark(#d1d1d6,#38383a);
+ --mute:light-dark(#6c6c70,#98989f);--on-ink:Canvas;--hero:light-dark(#1c1c1e,#1c1c1e);--hero2:light-dark(#2c2c2e,#2c2c2e)}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:Canvas;--ink:CanvasText}}
 </style>
 </head>
 <body>
@@ -678,7 +685,7 @@ function applyPrefs(){const r=document.documentElement;if(PREFS.theme)r.dataset.
   if(PREFS.contrast)r.dataset.contrast="high";else delete r.dataset.contrast;r.style.fontSize=Math.round(16*(PREFS.scale||1))+"px";
   const s=settings();r.style.setProperty("--accent",/^#[0-9a-f]{6}$/i.test(s.color)?s.color:"#c4161c");
   $("barLogo").innerHTML=s.logo?`<img src="${esc(s.logo)}" alt="">`:"";
-  setTimeout(()=>{const bg=getComputedStyle(document.body).backgroundColor||"#111111";document.querySelectorAll('meta[name=theme-color]').forEach(m=>{m.removeAttribute("media");m.content=bg});document.documentElement.style.background=bg},0)}
+  delete r.dataset.theme;setTimeout(()=>{const bg=getComputedStyle(document.body).backgroundColor||"#000000";document.querySelectorAll('meta[name=theme-color]').forEach(m=>{m.removeAttribute("media");m.content=bg});document.documentElement.style.background=bg},0)}
 const appName=()=>settings().appName||"Examiner";
 
 /* ---- 02-ui.js ---- */
@@ -2064,7 +2071,7 @@ VIEWS.settings=()=>{setTitle("Settings");const pr=profile(),s=settings();
   <h3 class="mt">Student</h3>
   <div class="list"><button class="item" id="sProf"><span class="main"><b>${pr?esc(pr.name):"No profile"}</b><span class="meta">${PROFILES.length>1?`${PROFILES.length} students on this phone · switch or add`:"Edit your details, or add another student"}</span></span><span aria-hidden="true">›</span></button></div>
   <h3 class="mt">Appearance</h3>
-  <div class="field">Theme<div class="seg">${[["","Auto"],["light","Light"],["dark","Dark"]].map(([v,l])=>`<button data-th="${v}" aria-pressed="${(PREFS.theme||"")===v}">${l}</button>`).join("")}</div></div>
+  <p class="small mute" style="margin:0">Light or dark follows your phone's settings.</p>
   <div class="field mt">Text size<div class="seg">${[[.9,"Small"],[1,"Normal"],[1.15,"Large"],[1.3,"Larger"]].map(([v,l])=>`<button data-sz="${v}" aria-pressed="${(PREFS.scale||1)===v}" style="font-size:${v}rem">${l}</button>`).join("")}</div></div>
   <div class="stack mt"><label class="chk"><input type="checkbox" id="sCon" ${PREFS.contrast?"checked":""}> High contrast</label>
    <label class="chk"><input type="checkbox" id="sSnd" ${PREFS.sound?"checked":""}> Sounds for right and wrong answers</label>
