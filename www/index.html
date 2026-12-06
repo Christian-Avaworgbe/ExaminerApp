@@ -393,6 +393,19 @@ main:has(.welcome){padding-bottom:0}
 /* no scrollbars */
 html,body,*{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:none;width:0;height:0}
 body.typing .tabbar{display:none}
+
+/* APP SHELL: the page itself never scrolls; only the middle area does. Top and bottom bars can't move. */
+html,body{height:100%;overflow:hidden!important;overscroll-behavior:none}
+body{position:fixed;inset:0;display:flex;flex-direction:column;padding-top:0!important;width:100%;height:100%}
+.bar{position:relative!important;flex:none;transform:none!important}
+#app{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;max-width:none;width:100%;margin:0;
+ padding-left:max(18px,calc((100% - 760px)/2 + 18px));padding-right:max(18px,calc((100% - 760px)/2 + 18px));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.tabbar{position:relative!important;flex:none;transform:none!important}
+.tabbar:not(.hide)~*{}
+body:has(.tabbar:not(.hide)) #app{padding-bottom:24px}
+body:has(.qbar) #app{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.tabbar::after{display:none}
+.qtop{top:0!important}
 </style>
 </head>
 <body>
@@ -713,7 +726,7 @@ function render(){const{v,p}=cur();stopTick();clearTimeout(window.__demoT);$("ap
   const pr=profile();$("profileBtn").textContent=pr?initials(pr.name):"+";$("profileBtn").classList.toggle("hide",inQuiz||v==="onboard");
   updateDue();
   try{VIEWS[v](p)}catch(e){console.error(e);$("app").innerHTML=`<div class="empty">Something went wrong on this screen: ${esc(e.message)}</div>`}
-  if(key!==lastKey){scrollTo(0,0);const dir=navDir||(v==="quiz"&&lastKey.startsWith(stack.length+"quiz")?"fwd":"fade");const app=$("app");app.classList.remove("in-fwd","in-back","in-fade");void app.offsetWidth;app.classList.add("in-"+dir)}
+  if(key!==lastKey){$("app").scrollTop=0;scrollTo(0,0);const dir=navDir||(v==="quiz"&&lastKey.startsWith(stack.length+"quiz")?"fwd":"fade");const app=$("app");app.classList.remove("in-fwd","in-back","in-fade");void app.offsetWidth;app.classList.add("in-"+dir)}
   navDir="";lastKey=key;$("bar").classList.toggle("hide",v==="onboard")}
 function setTitle(t){$("title").textContent=t;document.title=t===appName()?t:t+" · "+appName()}
 $("back").onclick=back;
@@ -2105,7 +2118,7 @@ document.addEventListener("wheel",e=>{if(e.ctrlKey)e.preventDefault()},{passive:
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&["+","-","=","0"].includes(e.key))e.preventDefault()})})();
 ;(function(){/* iOS: keyboard leaves fixed bars out of place; reset after typing, hide bottom bar while typing */
  const isField=el=>el&&el.matches&&el.matches("input:not([type=checkbox]):not([type=radio]),textarea,select");
- const fix=()=>{document.body.classList.remove("typing");setTimeout(()=>{window.scrollTo(window.scrollX,window.scrollY);document.documentElement.style.height="100.1%";requestAnimationFrame(()=>document.documentElement.style.height="")},60)};
+ const fix=()=>{document.body.classList.remove("typing");setTimeout(()=>{window.scrollTo(0,0);document.documentElement.style.height="100.1%";requestAnimationFrame(()=>document.documentElement.style.height="")},60)};
  document.addEventListener("focusin",e=>{if(isField(e.target))document.body.classList.add("typing")});
  document.addEventListener("focusout",e=>{if(isField(e.target))fix()});
  ["load","pageshow","orientationchange"].forEach(t=>addEventListener(t,()=>setTimeout(fix,300)));
