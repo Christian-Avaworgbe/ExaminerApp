@@ -1396,22 +1396,23 @@ async function resultCard(rec,name){const sc=settings(),pr=profile(),W=1080,H=13
 /* Admin PIN: stored (salted + hashed) inside the content pack's settings, so it travels to every phone with Publish.
    Once a PIN exists in the pack, no device can create a new one; resetting the app does not remove it. */
 const b64u=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
-async function pinHash(pin,saltB64){const salt=saltB64?Uint8Array.from(atob(saltB64),c=>c.charCodeAt(0)):crypto.getRandomValues(new Uint8Array(16));
+async function pinHash(pin,saltB64,it=600000){const salt=saltB64?Uint8Array.from(atob(saltB64),c=>c.charCodeAt(0)):crypto.getRandomValues(new Uint8Array(16));
   const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveBits"]);
-  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:150000,hash:"SHA-256"},k,256);return{v:2,s:b64u(salt),h:b64u(bits)}}
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:it,hash:"SHA-256"},k,256);return{v:2,it,s:b64u(salt),h:b64u(bits)}}
 const adminPinRec=()=>settings().adminPin||null;
-async function pinOk(pin){const r=adminPinRec();if(r&&r.v===2)return(await pinHash(pin,r.s)).h===r.h;const old=KV.get("pin",null);return old?fnv(pin)===old:false}
-function pinLocked(){const l=KV.get("pinLock",{n:0,t:0});if(l.n>=5&&Date.now()-l.t<5*60e3)return Math.ceil((5*60e3-(Date.now()-l.t))/60e3);return 0}
-function pinFail(){const l=KV.get("pinLock",{n:0,t:0});l.n=(Date.now()-l.t>5*60e3&&l.n>=5)?1:l.n+1;l.t=Date.now();KV.set("pinLock",l)}
-function newPinDialog(title,after){openModal(`<h3>${title}</h3><p class="small mute" style="margin:0">Use at least 8 characters, mixing letters and numbers. It also locks your AI keys and GitHub token inside the app, so make it strong. Don't share it. After you set it, tap <b>Export pack › Publish to all students</b> so every copy of the app uses this PIN.</p>
+async function pinOk(pin){const r=adminPinRec();if(r&&r.v===2)return(await pinHash(pin,r.s,r.it||150000)).h===r.h;const old=KV.get("pin",null);return old?fnv(pin)===old:false}
+const lockMs=n=>n>=15?24*3600e3:n>=10?3600e3:n>=5?5*60e3:0;
+function pinLocked(){const l=KV.get("pinLock",{n:0,t:0}),ms=lockMs(l.n);if(ms&&Date.now()-l.t<ms)return Math.ceil((ms-(Date.now()-l.t))/60e3);return 0}
+function pinFail(){const l=KV.get("pinLock",{n:0,t:0});l.n++;l.t=Date.now();KV.set("pinLock",l)}
+function newPinDialog(title,after){openModal(`<h3>${title}</h3><p class="small mute" style="margin:0">Use a passphrase of at least 14 characters, e.g. 3–4 random words and a number: <b>blue-yam-tiger-87</b>. It also locks your AI keys and GitHub token, so make it strong and private. Don't share it. After you set it, tap <b>Export pack › Publish to all students</b> so every copy of the app uses this PIN.</p>
     <label class="field">New PIN<input id="mIn" type="password" autocomplete="new-password"></label><label class="field">Repeat PIN<input id="mIn2" type="password" autocomplete="new-password"></label>${mbtns("Save PIN")}`);
-  $("mYes").onclick=async()=>{const a=$("mIn").value,b=$("mIn2").value;if(a.length<8||!/[a-z]/i.test(a)||!/\d/.test(a))return $("mMsg").textContent="At least 8 characters, with letters and numbers.";if(a!==b)return $("mMsg").textContent="The PINs don't match.";
+  $("mYes").onclick=async()=>{const a=$("mIn").value,b=$("mIn2").value;{const w=pinWeak(a);if(w)return $("mMsg").textContent=w}if(a!==b)return $("mMsg").textContent="The PINs don't match.";
     settings().adminPin=await pinHash(a);ADMIN_PASS=a;await vaultSync(true);persist();KV.del("pin");ADMIN=true;closeModal();after?after():go("admin")}}
 function adminGate(){if(ADMIN)return go("admin");
   if(!adminPinRec()&&!KV.get("pin",null))return newPinDialog("Create the admin PIN");
   openModal(`<h3>Admin PIN</h3><label class="field">PIN<input id="mIn" type="password" autocomplete="current-password"></label>${mbtns("Unlock")}`);
   const tryIt=async()=>{const w=pinLocked();if(w)return $("mMsg").textContent=`Too many wrong tries. Wait ${w} min.`;
-    if(await pinOk($("mIn").value)){KV.set("pinLock",{n:0,t:0});ADMIN_PASS=$("mIn").value;await vaultOpen();if(!adminPinRec()){settings().adminPin=await pinHash($("mIn").value);persist();KV.del("pin")}ADMIN=true;closeModal();go("admin")}
+    if(await pinOk($("mIn").value)){KV.set("pinLock",{n:0,t:0});ADMIN_PASS=$("mIn").value;await vaultOpen();const weak=pinWeak(ADMIN_PASS);if(!adminPinRec()){settings().adminPin=await pinHash($("mIn").value);persist();KV.del("pin")}ADMIN=true;closeModal();adminTouch();if(weak){newPinDialog("Make your admin PIN stronger",()=>{toast("Stronger PIN saved. Publish so every copy uses it.");go("admin")})}else go("admin")}
     else{pinFail();$("mMsg").textContent="Wrong PIN.";$("mIn").select()}};$("mYes").onclick=tryIt;$("mIn").onkeydown=e=>{if(e.key==="Enter")tryIt()}}
 const needAdmin=()=>{if(!ADMIN){back();return true}return false};
 
@@ -1795,8 +1796,8 @@ TEXT:
   return all.filter(q=>q&&(q.answer!=null||q.model||q.accept))}
 
 /* ---- Admin keys backup: AI keys + GitHub token, encrypted with a password, in one file ---- */
-async function keyCrypt(pass,salt){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
-  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function keyCrypt(pass,salt,it=600000){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:it,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
 function keysBackup(){const data={ai:KV.get("ai",null),aiBk:KV.get("aiBk",[]),gh:KV.get("gh",null)};
   if(!data.ai&&!(data.aiBk||[]).length&&!data.gh)return toast("No keys saved on this device yet.");
   openModal(`<h3>Back up admin keys</h3><p class="small mute" style="margin:0">Saves your AI keys and GitHub token in one locked file. Keep it private (e.g. in your Google Drive or email to yourself). You'll need the password to restore it.</p>
@@ -1804,11 +1805,11 @@ function keysBackup(){const data={ai:KV.get("ai",null),aiBk:KV.get("aiBk",[]),gh
   $("mYes").onclick=async()=>{const a=$("kP").value;if(a.length<6)return $("mMsg").textContent="At least 6 characters.";if(a!==$("kP2").value)return $("mMsg").textContent="Passwords don't match.";
     const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await keyCrypt(a,salt);
     const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(data)));
-    exportText(`${safeName(appName())}-admin-keys.json`,JSON.stringify({format:"quizzio-keys-1",salt:b64u(salt),iv:b64u(iv),data:b64u(ct)}));closeModal();toast("Keys file saved. Keep it private.")}}
+    exportText(`${safeName(appName())}-admin-keys.json`,JSON.stringify({format:"quizzio-keys-1",it:600000,salt:b64u(salt),iv:b64u(iv),data:b64u(ct)}));closeModal();toast("Keys file saved. Keep it private.")}}
 document.addEventListener("change",async e=>{if(e.target.id!=="aKR")return;const f=e.target.files[0];e.target.value="";if(!f)return;let o;try{o=JSON.parse(await readText(f))}catch(x){return toast("Not a keys file.")}
   if(o.format!=="quizzio-keys-1")return toast("Not a keys file.");
   openModal(`<h3>Restore admin keys</h3><label class="field">Password of the keys file<input id="kP" type="password" autocomplete="current-password"></label>${mbtns("Restore")}`);
-  $("mYes").onclick=async()=>{try{const u=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));const key=await keyCrypt($("kP").value,u(o.salt));
+  $("mYes").onclick=async()=>{try{const u=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));const key=await keyCrypt($("kP").value,u(o.salt),o.it||200000);
     const d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(o.iv)},key,u(o.data))));
     if(d.ai)KV.set("ai",d.ai);KV.set("aiBk",d.aiBk||[]);if(d.gh)KV.set("gh",d.gh);closeModal();toast("AI keys and GitHub token restored.")}catch(x){$("mMsg").textContent="Wrong password or damaged file."}}});
 
@@ -1818,10 +1819,19 @@ let ADMIN_PASS="";
 async function vaultSync(quiet){if(!ADMIN_PASS)return;const data={ai:KV.get("ai",null),aiBk:KV.get("aiBk",[]),gh:KV.get("gh",null)};
   const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await keyCrypt(ADMIN_PASS,salt);
   const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(data)));
-  settings().adminVault={v:1,salt:b64u(salt),iv:b64u(iv),data:b64u(ct)};persist();if(!quiet)toast("Saved in the app. Publish so it's kept everywhere.")}
+  settings().adminVault={v:1,it:600000,salt:b64u(salt),iv:b64u(iv),data:b64u(ct)};persist();if(!quiet)toast("Saved in the app. Publish so it's kept everywhere.")}
 async function vaultOpen(){const v=settings().adminVault;if(!v||!ADMIN_PASS)return;try{const u=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-  const key=await keyCrypt(ADMIN_PASS,u(v.salt));const d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(v.iv)},key,u(v.data))));
+  const key=await keyCrypt(ADMIN_PASS,u(v.salt),v.it||200000);const d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(v.iv)},key,u(v.data))));
   if(!KV.get("ai",null)&&d.ai)KV.set("ai",d.ai);if(!(KV.get("aiBk",[])||[]).length&&(d.aiBk||[]).length)KV.set("aiBk",d.aiBk);if(!KV.get("gh",null)&&d.gh)KV.set("gh",d.gh)}catch(e){}}
+
+function pinWeak(a){if(a.length<14)return"Use at least 14 characters (e.g. blue-yam-tiger-87).";if(new Set(a.toLowerCase()).size<8)return"Too repetitive. Mix different words and a number.";
+  if(/^(.)\1+$|1234|abcd|qwert|password|admin|quiz|examiner|knust/i.test(a))return"Too easy to guess. Avoid common words and sequences.";return""}
+/* auto-lock admin after 10 minutes without use, or when the app is hidden for 2 minutes */
+let ADMIN_T=0,HIDE_T=0;function adminTouch(){ADMIN_T=Date.now()}
+function adminAutoLock(why){if(!ADMIN)return;ADMIN=false;ADMIN_PASS="";closeModal&&closeModal();stack=[{v:"settings",p:{}}];render();toast(why)}
+["pointerdown","keydown"].forEach(t=>document.addEventListener(t,()=>{if(ADMIN)adminTouch()},true));
+setInterval(()=>{if(ADMIN&&Date.now()-ADMIN_T>10*60e3)adminAutoLock("Admin locked after 10 minutes without use.")},30e3);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)HIDE_T=Date.now();else if(ADMIN&&HIDE_T&&Date.now()-HIDE_T>2*60e3)adminAutoLock("Admin locked because the app was in the background.")});
 
 /* ---- 07-import.js ---- */
 /* ================= packs, files, spreadsheets ================= */
@@ -2044,14 +2054,14 @@ VIEWS.aAIset=()=>{if(needAdmin())return;setTitle("AI provider");const a=aiConf()
   <div class="box"><label>Provider<select id="aiP">${Object.entries(AI_PRESETS).map(([k,v])=>`<option value="${k}" ${k===prov?"selected":""}>${v.label}</option>`).join("")}</select></label>
    ${["openai","groq","openrouter","local"].includes(prov)?`<label>Base URL<input id="aiB" value="${esc(a.provider===prov&&a.base?a.base:P.base)}"></label>`:""}
    <label>Model<input id="aiM" value="${esc(a.provider===prov&&a.model?a.model:P.model)}"></label>
-   <label>API key ${prov==="local"?'<span class="note">(usually not needed)</span>':""}<input id="aiK" type="password" value="${esc(a.provider===prov?a.key||"":"")}" autocomplete="off"></label>
+   <label>API key ${prov==="local"?'<span class="note">(usually not needed)</span>':""}<input id="aiK" type="password" value="" placeholder="${a.provider===prov&&a.key?"Saved key ••••"+esc(String(a.key).slice(-4))+" (leave empty to keep)":"Paste the key"}" autocomplete="off" spellcheck="false"></label>
    <p class="note" style="margin:0">${{github:"Use a GitHub fine-grained token with the Models: Read permission (github.com › Settings › Developer settings). Free, with daily limits. Other models: openai/gpt-4.1, meta/Llama-4-Scout-17B-16E-Instruct.",gemini:"Get a free key at aistudio.google.com.",openai:"Get a key at platform.openai.com.",groq:"Free key at console.groq.com.",openrouter:"Key at openrouter.ai; many free models.",anthropic:"Key at console.anthropic.com.",local:"For a model running on the same computer as this app, e.g. Ollama (start it with OLLAMA_ORIGINS=*) or LM Studio. On a phone, localhost means the phone itself."}[prov]} Model names change over time; check your provider's list if one stops working.</p>
    <div class="row"><button class="btn ghost sm" id="aiT">Test</button></div><div class="msg" id="aiMsg"></div></div>
   <div class="row mt"><button class="btn" id="aiS">Save as main</button><button class="btn ghost" id="aiBk">Add as backup</button>${a.provider?`<button class="btn ghost" id="aiX">Remove main</button>`:""}</div>
   <h3 class="mt2">Order of use</h3><p class="small mute" style="margin:0">If one runs out of free use or is busy, the next one takes over automatically.</p>
   <div class="list mt">${[aiConf(),...aiBackups()].filter(x=>x&&x.provider).map((x,i)=>`<div class="item"><div class="main"><b>${i+1}. ${esc(AI_PRESETS[x.provider]?.label||x.provider)}</b><div class="meta">${esc(x.model||AI_PRESETS[x.provider]?.model||"")}${i===0?" · main":" · backup"}</div></div>${i?`<button class="btn ghost sm" data-bkdel="${i-1}">Remove</button>`:""}</div>`).join("")||`<div class="empty">None yet.</div>`}</div>`;
    $("aiP").onchange=e=>{prov=e.target.value;draw()}};draw();
-  const collect=()=>({provider:prov,base:$("aiB")?.value.trim()||"",model:$("aiM").value.trim(),key:$("aiK").value.trim()});
+  const collect=()=>{const k=$("aiK").value.trim(),cur=aiConf();return{provider:prov,base:$("aiB")?.value.trim()||"",model:$("aiM").value.trim(),key:k||(cur.provider===prov?cur.key||"":"")}};
   $("app").onclick=async e=>{const t=e.target.closest("button");if(!t)return;
     if(t.id==="aiS"){KV.set("ai",collect());vaultSync();toast("Saved");back()}
     else if(t.id==="aiX"){const b=aiBackups();if(b.length){KV.set("ai",b[0]);KV.set("aiBk",b.slice(1))}else KV.del("ai");vaultSync();toast("Removed");draw()}
