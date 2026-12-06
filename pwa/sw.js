@@ -1,6 +1,6 @@
 // Offline support for the web/iPhone version. VERSION changes on every bake.
 const VERSION = "dev";
-const CACHE = "examiner-" + VERSION;
+const CACHE = "quizzio-" + VERSION;
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./tour.mp4"];
 // Cache each file on its own so one failure never stops the app working offline.
 self.addEventListener("install", e => {

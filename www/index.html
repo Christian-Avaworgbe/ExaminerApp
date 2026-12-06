@@ -542,15 +542,15 @@ const safeName=s=>String(s).replace(/[^\w.-]+/g,"-").replace(/-+/g,"-").toLowerC
 /* ---- key/value store: IndexedDB with memory cache, localStorage fallback ---- */
 const KV={cache:{},db:null,
   async init(){
-    try{this.db=await new Promise((res,rej)=>{const r=indexedDB.open("examiner",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+    try{this.db=await new Promise((res,rej)=>{const r=indexedDB.open("quizzio",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
       await new Promise((res,rej)=>{const tx=this.db.transaction("kv"),st=tx.objectStore("kv"),rq=st.openCursor();
         rq.onsuccess=()=>{const c=rq.result;if(c){this.cache[c.key]=c.value;c.continue()}else res()};rq.onerror=()=>rej(rq.error)})}
-    catch(e){this.db=null;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("exm2:"))try{this.cache[k.slice(5)]=JSON.parse(localStorage.getItem(k))}catch(e){}}}},
+    catch(e){this.db=null;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("quizzio:"))try{this.cache[k.slice(5)]=JSON.parse(localStorage.getItem(k))}catch(e){}}}},
   get(k,d){return k in this.cache?this.cache[k]:d},
   set(k,v){this.cache[k]=v;
     if(this.db){try{const tx=this.db.transaction("kv","readwrite");tx.objectStore("kv").put(v,k);tx.onerror=()=>toast("Could not save: storage may be full.")}catch(e){toast("Could not save.")}}
-    else{try{localStorage.setItem("exm2:"+k,JSON.stringify(v))}catch(e){toast("Storage full: could not save.")}}},
-  del(k){delete this.cache[k];if(this.db){try{this.db.transaction("kv","readwrite").objectStore("kv").delete(k)}catch(e){}}else localStorage.removeItem("exm2:"+k)}};
+    else{try{localStorage.setItem("quizzio:"+k,JSON.stringify(v))}catch(e){toast("Storage full: could not save.")}}},
+  del(k){delete this.cache[k];if(this.db){try{this.db.transaction("kv","readwrite").objectStore("kv").delete(k)}catch(e){}}else localStorage.removeItem("quizzio:"+k)}};
 
 /* ---- constants ---- */
 const LEVELS=[100,200,300,400];
@@ -564,7 +564,7 @@ let DATA,PREFS,PROFILES,ACTIVE,U,ADMIN=null;
 const defaultSettings=()=>({school:"",appName:"Quizzio",color:"#c4161c",logo:"",grading:DEFAULT_GRADING.map(x=>({...x})),online:{url:"",key:"",enabled:false},updateUrl:""});
 function settings(){DATA.settings=Object.assign(defaultSettings(),DATA.settings||{});return DATA.settings}
 const persist=()=>KV.set("data",DATA);
-const savePrefs=()=>{KV.set("prefs",PREFS);try{localStorage.setItem("exm-theme",PREFS.theme||"")}catch(e){}};
+const savePrefs=()=>{KV.set("prefs",PREFS);try{localStorage.setItem("quizzio-theme",PREFS.theme||"")}catch(e){}};
 const saveProfiles=()=>{KV.set("profiles",PROFILES);KV.set("active",ACTIVE)};
 const blankUser=()=>({best:{},hist:[],srs:{},marks:[],daily:{last:"",streak:0,bestStreak:0,done:{}},badges:{},outbox:[],answered:0,right:0});
 function loadUser(){U=Object.assign(blankUser(),KV.get("u:"+ACTIVE,{}))}
