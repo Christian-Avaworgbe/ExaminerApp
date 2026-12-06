@@ -1393,12 +1393,26 @@ async function resultCard(rec,name){const sc=settings(),pr=profile(),W=1080,H=13
 
 /* ---- 06-admin.js ---- */
 /* ================= admin ================= */
-function adminGate(){if(ADMIN)return go("admin");const pin=KV.get("pin",null);
-  if(!pin){openModal(`<h3>Create the admin PIN</h3><p class="small mute" style="margin:0">Only someone with this PIN can edit content on this device. Use at least 4 characters and don't share it with students.</p>
-    <label class="field">New PIN<input id="mIn" type="password" inputmode="numeric" autocomplete="new-password"></label><label class="field">Repeat PIN<input id="mIn2" type="password" inputmode="numeric" autocomplete="new-password"></label>${mbtns("Save PIN")}`);
-    $("mYes").onclick=()=>{const a=$("mIn").value,b=$("mIn2").value;if(a.length<4)return $("mMsg").textContent="At least 4 characters.";if(a!==b)return $("mMsg").textContent="The PINs don't match.";KV.set("pin",fnv(a));ADMIN=true;closeModal();go("admin")};return}
-  openModal(`<h3>Admin PIN</h3><label class="field">PIN<input id="mIn" type="password" inputmode="numeric" autocomplete="current-password"></label>${mbtns("Unlock")}`);
-  const tryIt=()=>{if(fnv($("mIn").value)===pin){ADMIN=true;closeModal();go("admin")}else{$("mMsg").textContent="Wrong PIN.";$("mIn").select()}};$("mYes").onclick=tryIt;$("mIn").onkeydown=e=>{if(e.key==="Enter")tryIt()}}
+/* Admin PIN: stored (salted + hashed) inside the content pack's settings, so it travels to every phone with Publish.
+   Once a PIN exists in the pack, no device can create a new one; resetting the app does not remove it. */
+const b64u=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+async function pinHash(pin,saltB64){const salt=saltB64?Uint8Array.from(atob(saltB64),c=>c.charCodeAt(0)):crypto.getRandomValues(new Uint8Array(16));
+  const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:150000,hash:"SHA-256"},k,256);return{v:2,s:b64u(salt),h:b64u(bits)}}
+const adminPinRec=()=>settings().adminPin||null;
+async function pinOk(pin){const r=adminPinRec();if(r&&r.v===2)return(await pinHash(pin,r.s)).h===r.h;const old=KV.get("pin",null);return old?fnv(pin)===old:false}
+function pinLocked(){const l=KV.get("pinLock",{n:0,t:0});if(l.n>=5&&Date.now()-l.t<5*60e3)return Math.ceil((5*60e3-(Date.now()-l.t))/60e3);return 0}
+function pinFail(){const l=KV.get("pinLock",{n:0,t:0});l.n=(Date.now()-l.t>5*60e3&&l.n>=5)?1:l.n+1;l.t=Date.now();KV.set("pinLock",l)}
+function newPinDialog(title,after){openModal(`<h3>${title}</h3><p class="small mute" style="margin:0">Use at least 6 characters (letters and numbers are safest). Don't share it. After you set it, tap <b>Export pack › Publish to all students</b> so every copy of the app uses this PIN.</p>
+    <label class="field">New PIN<input id="mIn" type="password" autocomplete="new-password"></label><label class="field">Repeat PIN<input id="mIn2" type="password" autocomplete="new-password"></label>${mbtns("Save PIN")}`);
+  $("mYes").onclick=async()=>{const a=$("mIn").value,b=$("mIn2").value;if(a.length<6)return $("mMsg").textContent="At least 6 characters.";if(a!==b)return $("mMsg").textContent="The PINs don't match.";
+    settings().adminPin=await pinHash(a);persist();KV.del("pin");ADMIN=true;closeModal();after?after():go("admin")}}
+function adminGate(){if(ADMIN)return go("admin");
+  if(!adminPinRec()&&!KV.get("pin",null))return newPinDialog("Create the admin PIN");
+  openModal(`<h3>Admin PIN</h3><label class="field">PIN<input id="mIn" type="password" autocomplete="current-password"></label>${mbtns("Unlock")}`);
+  const tryIt=async()=>{const w=pinLocked();if(w)return $("mMsg").textContent=`Too many wrong tries. Wait ${w} min.`;
+    if(await pinOk($("mIn").value)){KV.set("pinLock",{n:0,t:0});if(!adminPinRec()){settings().adminPin=await pinHash($("mIn").value);persist();KV.del("pin")}ADMIN=true;closeModal();go("admin")}
+    else{pinFail();$("mMsg").textContent="Wrong PIN.";$("mIn").select()}};$("mYes").onclick=tryIt;$("mIn").onkeydown=e=>{if(e.key==="Enter")tryIt()}}
 const needAdmin=()=>{if(!ADMIN){back();return true}return false};
 
 VIEWS.admin=()=>{if(needAdmin())return;setTitle("Admin");const dirty=allCourses().filter(x=>x.c.dirty).length;
@@ -1420,7 +1434,7 @@ VIEWS.admin=()=>{if(needAdmin())return;setTitle("Admin");const dirty=allCourses(
     else if(t.id==="aImp")importDialog();
     else if(t.id==="aBrand")go("aBrand");else if(t.id==="aAI")go("aAIset");else if(t.id==="aOnline")go("aOnline");
     else if(t.id==="aLock"){ADMIN=false;stack=[{v:"settings",p:{}}];render()}
-    else if(t.id==="aPin"){KV.del("pin");ADMIN=false;adminGate()}
+    else if(t.id==="aPin"){newPinDialog("Change the admin PIN",()=>{toast("PIN changed. Publish so every phone uses it.");render()})}
     else if(t.id==="aWipe")confirmBox("Delete every program, course and question on this device? Export first if you need a backup.","Delete all",()=>{DATA.programs=[];persist();render()});
     else if(d.open)go("aProgram",{p:d.open});
     else if(d.ren){const p=findP(d.ren);promptBox("Program name",p.name,v=>{if(!v)return"Enter a name.";p.name=v;delete p.sample;p.courses.forEach(touch);persist();render()})}
@@ -1805,7 +1819,7 @@ async function importPack(txt,opts={}){
         for(const pp of papers){const i=(c.papers=c.papers||[]).findIndex(x=>x.id===pp.id);if(i>=0)c.papers[i]=pp;else c.papers.push(pp)}log.push(`${cName(c)}: merged ${plural(qs.length,"question")}`)}
       else{p.courses.push({...fresh,topics,questions:qs,papers});log.push(`${fresh.code||fresh.title}: new course (${plural(qs.length,"question")})`)}
       nq+=qs.length}}
-  if(o.settings&&!opts.keepSettings){const s=settings();for(const k of["school","appName","color","logo","grading","online","updateUrl","summary"])if(o.settings[k]!=null)s[k]=o.settings[k]}
+  if(o.settings&&!opts.keepSettings){const s=settings();for(const k of["school","appName","color","logo","grading","online","updateUrl","summary","adminPin"])if(o.settings[k]!=null)s[k]=o.settings[k]}
   persist();return{msg:(log.length?log.join("\n"):"Nothing new: you already have these versions.")+(bad?`\nSkipped ${bad} invalid questions.`:""),changed:log.length>0,nq}}
 
 /* Built-in content: merged again whenever the app is updated with new content */
