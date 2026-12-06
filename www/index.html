@@ -1956,7 +1956,7 @@ grant execute on function leaderboard(text) to anon;`;
 VIEWS.aOnline=()=>{if(needAdmin())return;setTitle("Online features");const s=settings(),o=s.online;
   $("app").innerHTML=`<h2>Automatic question updates</h2>
   <p class="mute">Put your exported pack (locked is fine) at a public link, for example a GitHub Pages file. When students are online the app checks it once a day and downloads new or changed courses. No app update is needed.</p>
-  <div class="box"><label>Pack link (https://…/content.json)<input id="uUrl" type="url" value="${esc(s.updateUrl||"")}" placeholder="https://yourname.github.io/examiner/content.json"></label>
+  <div class="box"><label>Pack link (https://…/content.json)<input id="uUrl" type="url" value="${esc(s.updateUrl||"")}" placeholder="https://quizzio.github.io/content.json"></label>
    <div class="row"><button class="btn ghost sm" id="uTest">Check now</button></div></div>
   <h2 class="mt2">Online leaderboard</h2>
   <p class="mute">Uses a free Supabase project. Scores are queued when offline and sent later. Students' names and scores only; no other data.</p>
@@ -2134,7 +2134,7 @@ function migrateV1(){try{const old=JSON.parse(localStorage.getItem("exm-data")||
   stack=PREFS.onboarded&&ACTIVE?[{v:"home",p:{}}]:[{v:"onboard",p:{s:0}}];render();
   const sp=$("splash");sp.style.opacity="0";setTimeout(()=>sp.remove(),350);
   if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)&&!/localhost|127\.0\.0\.1/.test(location.hostname)){const had=!!navigator.serviceWorker.controller;let done=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had&&!done&&!(window.S&&!S.done)){done=true;location.reload()}});navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{})}
-  setTimeout(()=>{syncOnline();checkUpdates(false)},1500);
+  renameMigrate();setTimeout(()=>{syncOnline();checkUpdates(false)},1500);
 })();
 
 ;(function(){const b=document.getElementById("bar");if(!b)return;const set=()=>document.documentElement.style.setProperty("--barh",(b.classList.contains("hide")?0:b.offsetHeight)+"px");
@@ -2155,6 +2155,14 @@ document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&["+","-","=",
  if(window.visualViewport){let last=visualViewport.height;visualViewport.addEventListener("resize",()=>{if(visualViewport.height>last+80)fix();last=visualViewport.height})}
 })();
 ;try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>applyPrefs())}catch(e){}
+
+/* One-time rename: any saved old name or old link becomes Quizzio. (Internal storage keys keep their old names so nobody loses progress.) */
+function renameMigrate(){try{const OLD=/^(examiner|examinerapp|examiner app|quizora|quizzo)$/i,s=settings();let ch=false;
+  if(!s.appName||OLD.test(s.appName.trim())){s.appName="Quizzio";ch=true}
+  if(s.updateUrl&&/christian-avaworgbe\.github\.io|\/ExaminerApp\/|quizora\.github\.io/i.test(s.updateUrl)){s.updateUrl="https://quizzio.github.io/content.json";ch=true}
+  if(ch)persist();
+  const g=KV.get("gh",null);if(g&&/ExaminerApp|christian-avaworgbe\.github\.io|quizora/i.test(g.repo||"")){g.repo="quizzio/quizzio.github.io";KV.set("gh",g)}
+  if(document.title!==appName())document.title=appName();const sn=document.getElementById("splashName");if(sn)sn.textContent=appName()}catch(e){}}
 
 })();</script>
 </body>
