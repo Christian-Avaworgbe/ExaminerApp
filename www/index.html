@@ -2108,6 +2108,8 @@ document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&["+","-","=",
  const fix=()=>{document.body.classList.remove("typing");setTimeout(()=>{window.scrollTo(window.scrollX,window.scrollY);document.documentElement.style.height="100.1%";requestAnimationFrame(()=>document.documentElement.style.height="")},60)};
  document.addEventListener("focusin",e=>{if(isField(e.target))document.body.classList.add("typing")});
  document.addEventListener("focusout",e=>{if(isField(e.target))fix()});
+ ["load","pageshow","orientationchange"].forEach(t=>addEventListener(t,()=>setTimeout(fix,300)));
+ let mt;try{new MutationObserver(()=>{clearTimeout(mt);mt=setTimeout(()=>{if(!isField(document.activeElement))fix()},120)}).observe(document.getElementById("app"),{childList:true})}catch(e){}
  if(window.visualViewport){let last=visualViewport.height;visualViewport.addEventListener("resize",()=>{if(visualViewport.height>last+80)fix();last=visualViewport.height})}
 })();
 
