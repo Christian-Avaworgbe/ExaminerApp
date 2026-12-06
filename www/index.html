@@ -1799,9 +1799,11 @@ async function mergeSeed(){const raw=$("seed").textContent.trim();if(!raw||raw.s
   const r=await importPack(raw,{});if(!r.err)KV.set("seedHash",h)}
 
 /* Content updates from a link (no app update needed) */
-async function checkUpdates(manual){const url=settings().updateUrl;if(!url){if(manual)toast("No update link is set.");return}
-  if(!manual&&KV.get("lastCheck")===today())return;
-  try{const r=await http("GET",url+(url.includes("?")?"&":"?")+"t="+Date.now(),{}, null,30000);if(r.status!==200)throw new Error("HTTP "+r.status);
+const DEFAULT_UPD=["https://christian-avaworgbe.github.io/content.json","https://christian-avaworgbe.github.io/ExaminerApp/content.json"];
+async function checkUpdates(manual){const own=settings().updateUrl;const urls=own?[own]:(/^https?:$/.test(location.protocol)&&/github\.io$/.test(location.hostname)?[new URL("content.json",location.href).href]:[]).concat(DEFAULT_UPD);
+  if(!manual&&Date.now()-(+KV.get("lastCheckT",0)||0)<3600e3)return;
+  try{let r=null,err;for(const url of urls){try{r=await http("GET",url+(url.includes("?")?"&":"?")+"t="+Date.now(),{}, null,30000);if(r.status===200)break;err=new Error("HTTP "+r.status);r=null}catch(e){err=e}}
+    if(!r)throw err||new Error("No update link");KV.set("lastCheckT",Date.now());
     const res=await importPack(r.text,{keepSettings:false});KV.set("lastCheck",today());
     if(res.err){if(manual)toast(res.err)}else if(res.changed){applyPrefs();toast("New questions downloaded.");if(["home","program","course"].includes(cur()?.v))render()}else if(manual)toast("You have the latest questions.")}
   catch(e){if(manual)toast("Couldn't check for updates. Are you online?")}}
@@ -2068,7 +2070,7 @@ VIEWS.settings=()=>{setTitle("Settings");const pr=profile(),s=settings();
   <div class="list">
    <button class="item" id="sBack"><span class="main"><b>Back up progress</b><span class="meta">Save scores and history to a file before changing phones</span></span></button>
    <button class="item" id="sRest"><span class="main"><b>Restore from backup</b><span class="meta">Bring your progress back from a backup file</span></span></button>
-   ${s.updateUrl?`<button class="item" id="sUpd"><span class="main"><b>Check for new questions</b><span class="meta">${KV.get("lastCheck")?"Last checked "+esc(KV.get("lastCheck")):"Downloads new and updated courses"}</span></span></button>`:""}
+   ${true?`<button class="item" id="sUpd"><span class="main"><b>Check for new questions</b><span class="meta">${KV.get("lastCheck")?"Last checked "+esc(KV.get("lastCheck")):"Downloads new and updated courses"}</span></span></button>`:""}
    <button class="item" id="sClr"><span class="main"><b>Reset my progress</b><span class="meta">Delete ${pr?esc(pr.name)+"'s":"your"} scores, history and review queue</span></span></button>
   </div>
   ${ADMIN?`<h3 class="mt2">Developer</h3><div class="list"><button class="item strong" id="sAdm"><span class="main"><b>Content editor</b><span class="meta">Programs, courses, questions, exports</span></span><span aria-hidden="true">›</span></button></div>`:""}
